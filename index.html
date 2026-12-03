@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.2.5)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -116,7 +116,6 @@
     </div>
     <div class="right">
       <div>
-        <span class="chip locked" id="chip-dash">⚡ DASH — LOCKED</span>
         <span class="chip weapon">RIFLE</span>
       </div>
       <button class="chip" id="btn-map">🗺 MAP (M)</button>
@@ -150,7 +149,7 @@
     <div class="panel">
       <h2>AREA 1 CLEAR — 脱出地点に到達</h2>
       <p id="clear-stats"></p>
-      <p>試作 v0.2.5 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
+      <p>試作 v0.3 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
       <button class="btn" id="btn-continue">▶ 探索を続ける</button>
       <button class="btn" id="btn-to-title">▶ タイトルへ戻る</button>
     </div>
@@ -159,7 +158,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.2.5</div>
+    <div id="version">prototype v0.3</div>
   </div>
 
   <pre id="testout"></pre>
@@ -174,7 +173,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.2.5
+   REDLINE AGENT — Backtrack Protocol  prototype v0.3
    Single-file Metroidvania slice: Area 1 "都会・夜"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -535,6 +534,18 @@ function stepEnemies(s, dt){
       }
     }
   }
+  // contact hit: touching a live enemy hurts (knockback away from the enemy, invuln window applies)
+  if(!p.dead && p.invulnT<=0){
+    const pr=playerRect(p);
+    for(const e of s.enemies){
+      if(!e.alive) continue;
+      const er=enemyRect(e);
+      if(pr.x < er.x+er.w && pr.x+pr.w > er.x && pr.y < er.y+er.h && pr.y+pr.h > er.y){
+        damagePlayer(s, (pcx < er.x+er.w/2 ? -260 : 260));
+        break;
+      }
+    }
+  }
   // bullets
   for(let i=s.bullets.length-1;i>=0;i--){
     const b=s.bullets[i]; b.t-=dt; b.x+=b.vx*dt; b.y+=b.vy*dt;
@@ -662,6 +673,33 @@ function makeSkyline(par, baseY, colDark, colWin, seed, hMin, hMax){
 const farLayer  = makeSkyline(0.25, 470, '#0a1120', '#ffd98a', 1234, 120, 300);
 const midLayer  = makeSkyline(0.55, 505, '#0e1830', '#ffe9b0', 987, 70, 200);
 
+/* --- realized art assets (preloaded; per-element fallback to the code-drawn
+       rendering above if a file fails to load, e.g. blocked/missing) --- */
+const IMG={};
+function loadArt(key, src){
+  const rec={img:new Image(), ok:false};
+  rec.img.onload =()=>{ rec.ok=true; };
+  rec.img.onerror=()=>{ rec.ok=false; };
+  rec.img.src=src;
+  IMG[key]=rec;
+}
+loadArt('bg','assets/bg.jpg');
+loadArt('rei','assets/rei.png');
+loadArt('agent','assets/agent.png');
+loadArt('sniper','assets/sniper.png');
+loadArt('car','assets/car.png');
+loadArt('pod','assets/pod.png');
+/* Draw rec.img standing on (cx, feet) at height h. anchorFrac = fraction of the
+   image width that sits on cx (art is not always centered in its frame).
+   flip mirrors horizontally around cx. */
+function drawArt(rec, cx, feet, h, flip, anchorFrac){
+  const w=h*rec.img.naturalWidth/rec.img.naturalHeight;
+  const ax=(anchorFrac===undefined?0.5:anchorFrac)*w;
+  ctx.save(); ctx.translate(cx, feet); if(flip) ctx.scale(-1,1);
+  ctx.drawImage(rec.img, -ax, -h, w, h);
+  ctx.restore();
+}
+
 const FACADES=[ {x:240,w:660,roof:380},{x:1000,w:700,roof:430},{x:1800,w:550,roof:400},
                 {x:3350,w:700,roof:420},{x:4400,w:500,roof:460} ];
 
@@ -681,6 +719,28 @@ function drawRain(dt){
 /* --- character drawing --- */
 function drawRei(p){
   const feet=p.y+(p.crouch?P_H_CROUCH:P_H), cx=p.x+P_W/2;
+  if(IMG.rei.ok){
+    // realized sprite: ~2x hitbox height, feet on the hitbox bottom. The art
+    // faces right; its stance sits at x-frac 0.18 of the frame (rifle reaches
+    // the right edge), so anchor there instead of the frame center.
+    const H=P_H*2, W=H*IMG.rei.img.naturalWidth/IMG.rei.img.naturalHeight;
+    ctx.save(); ctx.translate(cx, feet); ctx.scale(p.face,1);
+    if(p.invulnT>0 && Math.floor(p.invulnT*14)%2===0) ctx.globalAlpha=0.35;
+    if(p.crouch) ctx.scale(1,0.78);
+    if(p.dashT>0) ctx.rotate(0.07);
+    ctx.drawImage(IMG.rei.img, -0.18*W, -H, W, H);
+    if(p.muzzleT>0){ // flash at the rifle tip (x-frac 0.997, y-frac 0.174 of the art)
+      ctx.fillStyle='rgba(255,210,120,0.95)';
+      ctx.beginPath(); ctx.arc(0.82*W, -0.83*H, 6, 0, 7); ctx.fill();
+    }
+    ctx.restore();
+    if(p.dashT>0){ // dash streaks
+      ctx.strokeStyle='rgba(125,240,200,0.5)'; ctx.lineWidth=2;
+      for(let i=0;i<3;i++){ const yy=p.y+12+i*13; ctx.beginPath();
+        ctx.moveTo(p.x - p.face*(10+i*7), yy); ctx.lineTo(p.x - p.face*(44+i*9), yy); ctx.stroke(); }
+    }
+    return;
+  }
   ctx.save(); ctx.translate(cx, feet); ctx.scale(p.face,1);
   if(p.invulnT>0 && Math.floor(p.invulnT*14)%2===0) ctx.globalAlpha=0.35;
   const moving=Math.abs(p.vx)>20 && p.onGround, ph=p.walkT*2.4;
@@ -738,6 +798,12 @@ function drawRei(p){
 }
 function drawAgent(e){
   const er=enemyRect(e), cx=er.x+13, feet=e.floorY;
+  if(IMG.agent.ok){
+    // realized sprite: ~2x hitbox height, feet on floorY. Art faces left and
+    // its stance sits at x-frac 0.70 of the frame; flip when he faces right.
+    drawArt(IMG.agent, cx, feet, 108, e.dir>0, 0.70);
+    return;
+  }
   ctx.save(); ctx.translate(cx,feet); ctx.scale(e.dir,1);
   const ph=e.walkT*2;
   ctx.strokeStyle='#1c1e26'; ctx.lineWidth=6; ctx.lineCap='round';
@@ -755,6 +821,18 @@ function drawAgent(e){
 }
 function drawSniper(e){
   const er=enemyRect(e), cx=er.x+13, feet=e.floorY;
+  if(IMG.sniper.ok){
+    // realized sprite: prone, 120px wide, lying on floorY. Art faces left;
+    // flip when his laser aims to the right of his position.
+    const W=120, H=W*IMG.sniper.img.naturalHeight/IMG.sniper.img.naturalWidth;
+    const aimRight = (e.laserX!==undefined && e.laserX!==null)
+      ? (e.laserX > cx)
+      : (cx < (e.zone.x0+e.zone.x1)/2);
+    ctx.save(); ctx.translate(cx, feet); if(aimRight) ctx.scale(-1,1);
+    ctx.drawImage(IMG.sniper.img, -W/2, -H, W, H);
+    ctx.restore();
+    return;
+  }
   ctx.save(); ctx.translate(cx,feet);
   ctx.fillStyle='#232733';
   ctx.beginPath(); ctx.moveTo(-9,0); ctx.lineTo(-6,-42); ctx.lineTo(7,-42); ctx.lineTo(10,0); ctx.closePath(); ctx.fill(); // long coat
@@ -778,13 +856,27 @@ function drawWorld(s, dt){
   const sky=ctx.createLinearGradient(0,0,0,VH);
   sky.addColorStop(0,'#060a18'); sky.addColorStop(0.55,'#0a1226'); sky.addColorStop(1,'#0d1526');
   ctx.fillStyle=sky; ctx.fillRect(0,0,VW,VH);
-  ctx.fillStyle='#e8ecf4'; ctx.beginPath(); ctx.arc(VW*0.82 - (camX*0.1%300), 54, 21, 0, 7); ctx.fill(); // moon
-  ctx.fillStyle='rgba(232,236,244,0.13)'; ctx.beginPath(); ctx.arc(VW*0.82 - (camX*0.1%300)-9, 48, 17, 0, 7); ctx.fill();
-  for(const [layer,par] of [[farLayer,0.25],[midLayer,0.55]]){
-    const off=-(camX*par)%1600;
+  if(IMG.bg.ok){
+    // realized backdrop: tiled horizontally, parallax 0.3, scaled taller than
+    // the view so vertical camera drift never exposes an edge; darkened so the
+    // level geometry stays readable on top of the painterly image.
+    const par=0.3, ih=VH*1.16, iw=ih*IMG.bg.img.naturalWidth/IMG.bg.img.naturalHeight;
+    const off=-((camX*par)%iw);
+    let by=-(ih-VH)*0.5 - camY*par*0.35;
+    by=Math.max(-(ih-VH), Math.min(0, by));
     ctx.save(); ctx.scale(SCALE,SCALE);
-    for(let x=off-1600;x<VW+1600;x+=1600) ctx.drawImage(layer, x, -camY*par*0.35);
+    for(let x=off-iw;x<VW+iw;x+=iw) ctx.drawImage(IMG.bg.img, x, by, iw, ih);
+    ctx.fillStyle='rgba(5,9,18,0.38)'; ctx.fillRect(0,0,VW,VH);
     ctx.restore();
+  } else {
+    ctx.fillStyle='#e8ecf4'; ctx.beginPath(); ctx.arc(VW*0.82 - (camX*0.1%300), 54, 21, 0, 7); ctx.fill(); // moon
+    ctx.fillStyle='rgba(232,236,244,0.13)'; ctx.beginPath(); ctx.arc(VW*0.82 - (camX*0.1%300)-9, 48, 17, 0, 7); ctx.fill();
+    for(const [layer,par] of [[farLayer,0.25],[midLayer,0.55]]){
+      const off=-(camX*par)%1600;
+      ctx.save(); ctx.scale(SCALE,SCALE);
+      for(let x=off-1600;x<VW+1600;x+=1600) ctx.drawImage(layer, x, -camY*par*0.35);
+      ctx.restore();
+    }
   }
   ctx.save(); ctx.scale(SCALE,SCALE); ctx.translate(-camX,-camY);
 
@@ -809,8 +901,8 @@ function drawWorld(s, dt){
     }
     ctx.globalAlpha=1;
     // roof slab + parapet
-    ctx.fillStyle='#232f49'; ctx.fillRect(f.x-4, f.roof, f.w+8, 26);
-    ctx.fillStyle='#31436a'; ctx.fillRect(f.x-4, f.roof, f.w+8, 4);
+    ctx.fillStyle='#2a3a5c'; ctx.fillRect(f.x-4, f.roof, f.w+8, 26);
+    ctx.fillStyle='#48639c'; ctx.fillRect(f.x-4, f.roof, f.w+8, 4);
     ctx.fillStyle='#1a2438'; ctx.fillRect(f.x+8, f.roof-12, f.w*0.2, 12); // roof rim detail
   }
   // water towers
@@ -824,7 +916,7 @@ function drawWorld(s, dt){
   for(const r of SOLIDS){
     if(r.h>=70 && r.w>300){ // ground slabs
       ctx.fillStyle='#151c2c'; ctx.fillRect(r.x,r.y,r.w,r.h);
-      ctx.fillStyle='#2b3a5c'; ctx.fillRect(r.x,r.y,r.w,5);
+      ctx.fillStyle='#41598a'; ctx.fillRect(r.x,r.y,r.w,5);
       ctx.fillStyle='rgba(140,180,255,0.07)'; ctx.fillRect(r.x,r.y+8,r.w,10); // wet sheen
     } else if(r.w<=44 && r.h>100){ ctx.fillStyle='#131a2a'; ctx.fillRect(r.x,r.y,r.w,r.h); }
   }
@@ -840,8 +932,8 @@ function drawWorld(s, dt){
   ctx.beginPath(); ctx.moveTo(2330,952); ctx.lineTo(2344,982); ctx.lineTo(2336,1000); ctx.stroke();
   ctx.fillStyle='#ffb3ba'; ctx.font='bold 11px sans-serif'; ctx.fillText('🧱 破砕弾が必要', 2296, 940);
   // platforms
-  ctx.fillStyle='#2a3854';
-  for(const pl of PLATFORMS){ ctx.fillRect(pl.x,pl.y,pl.w,9); ctx.fillStyle='#3d517a'; ctx.fillRect(pl.x,pl.y,pl.w,3); ctx.fillStyle='#2a3854'; }
+  ctx.fillStyle='#33476b';
+  for(const pl of PLATFORMS){ ctx.fillRect(pl.x,pl.y,pl.w,9); ctx.fillStyle='#5273ab'; ctx.fillRect(pl.x,pl.y,pl.w,3); ctx.fillStyle='#33476b'; }
   // ladders
   ctx.strokeStyle='#7d8db0'; ctx.lineWidth=3;
   for(const l of LADDERS){
@@ -858,8 +950,18 @@ function drawWorld(s, dt){
     ctx.strokeStyle='#59688c'; ctx.strokeRect(pr.x+6.5,pr.y+22.5,pr.w-13,14);
   }
   // cars
-  for(const c of CARS){
+  for(let ci=0; ci<CARS.length; ci++){
+    const c=CARS[ci];
     ctx.fillStyle='rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(c.x+c.w/2, 702, c.w/2, 5, 0, 0, 7); ctx.fill();
+    if(IMG.car.ok){
+      // realized sprite: matched to the car rect's width, aspect preserved,
+      // bottom on the rect's bottom; every other car flipped for variety.
+      const w=c.w, h=w*IMG.car.img.naturalHeight/IMG.car.img.naturalWidth;
+      ctx.save(); ctx.translate(c.x+c.w/2, c.y+c.h); if(ci%2===1) ctx.scale(-1,1);
+      ctx.drawImage(IMG.car.img, -w/2, -h, w, h);
+      ctx.restore();
+      continue;
+    }
     ctx.fillStyle=c.c;
     roundRect(c.x, c.y+12, c.w, 30, 7); ctx.fill();
     roundRect(c.x+16, c.y, c.w-38, 18, 6); ctx.fill();
@@ -873,6 +975,12 @@ function drawWorld(s, dt){
   ctx.strokeStyle='#37d99a'; ctx.lineWidth=2; ctx.strokeRect(SAFEHOUSE.x+1, SAFEHOUSE.y+1, SAFEHOUSE.w-2, SAFEHOUSE.h-2);
   ctx.fillStyle='#37d99a'; ctx.font='bold 13px sans-serif'; ctx.fillText('✚ SAFE HOUSE', SAFEHOUSE.x+18, SAFEHOUSE.y+24);
   ctx.font='10px sans-serif'; ctx.fillStyle='#8fd8bb'; ctx.fillText('回復 / セーブ', SAFEHOUSE.x+18, SAFEHOUSE.y+42);
+  if(IMG.pod.ok){
+    // realized SAVE pod: ~110px tall, standing on the street at the safe-house
+    // spot, right of the sign text so the label stays readable.
+    const ph=110, pw=ph*IMG.pod.img.naturalWidth/IMG.pod.img.naturalHeight;
+    ctx.drawImage(IMG.pod.img, SAFEHOUSE.x+SAFEHOUSE.w-pw-6, SAFEHOUSE.y+SAFEHOUSE.h-ph, pw, ph);
+  }
   // extraction
   ctx.fillStyle='rgba(80,160,255,0.12)'; ctx.fillRect(EXTRACTION.x, EXTRACTION.y-120, EXTRACTION.w, EXTRACTION.h+120);
   ctx.strokeStyle='#5aa2ff'; ctx.strokeRect(EXTRACTION.x, EXTRACTION.y, EXTRACTION.w, EXTRACTION.h);
@@ -996,11 +1104,8 @@ if('ontouchstart' in window) $('touch-hint').style.display='block';
 function syncHud(){
   let hp=''; for(let i=0;i<S.player.maxHp;i++) hp+= i<S.player.hp? '♥' : '<span class="off">♥</span>';
   $('hp').innerHTML=hp;
-  const chip=$('chip-dash');
   // Ability buttons are shown only once the ability is acquired (more buttons arrive with later abilities)
   $('btn-dash').style.display = S.dash? 'block':'none';
-  if(S.dash){ chip.className='chip ready'; chip.textContent='⚡ DASH — READY'; }
-  else { chip.className='chip locked'; chip.textContent='⚡ DASH — LOCKED'; }
 }
 let padShown=null;
 function syncPad(){
@@ -1351,7 +1456,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.2.5 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
