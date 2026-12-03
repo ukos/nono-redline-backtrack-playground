@@ -1,0 +1,1178 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.1)</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { width:100%; height:100%; background:#05070d; overflow:hidden;
+    font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif; color:#dfe6f2;
+    -webkit-user-select:none; user-select:none; touch-action:none; }
+  #wrap { position:fixed; inset:0; }
+  canvas#game { position:absolute; inset:0; width:100%; height:100%; display:block; }
+
+  /* ---------- HUD ---------- */
+  #hud { position:absolute; top:0; left:0; right:0; padding:10px 12px; display:none;
+    justify-content:space-between; align-items:flex-start; pointer-events:none; z-index:5; }
+  #hud .left, #hud .right { display:flex; flex-direction:column; gap:6px; }
+  #hud .right { align-items:flex-end; }
+  .hp { font-size:20px; letter-spacing:2px; color:#ff4d5e; text-shadow:0 0 6px rgba(255,40,60,.7); }
+  .hp .off { color:#3a2b33; text-shadow:none; }
+  .chip { display:inline-block; padding:4px 10px; border:1px solid #46506b; border-radius:4px;
+    background:rgba(10,14,24,.72); font-size:12px; letter-spacing:1px; white-space:nowrap; }
+  .chip.locked { color:#8b93a7; border-color:#39415a; }
+  .chip.ready  { color:#7df0c8; border-color:#2e7d64; box-shadow:0 0 8px rgba(60,255,190,.25) inset; }
+  .chip.weapon { color:#cfd8ea; }
+  .chip.area   { color:#9fb4d8; border-color:transparent; background:rgba(10,14,24,.45); }
+  #btn-map { pointer-events:auto; cursor:pointer; height:40px; min-width:120px; text-align:left;
+    padding:0 12px; font-size:13px; letter-spacing:1px; }
+  #toast { position:absolute; top:64px; left:50%; transform:translateX(-50%); z-index:6;
+    background:rgba(8,12,22,.85); border:1px solid #54628a; border-radius:6px; padding:8px 18px;
+    font-size:15px; letter-spacing:1px; white-space:nowrap; opacity:0; transition:opacity .25s; pointer-events:none; }
+  #controls-note { position:absolute; left:12px; bottom:10px; z-index:5; font-size:11.5px; line-height:1.7;
+    color:#aeb9d2; background:rgba(8,12,22,.62); border-radius:6px; padding:7px 10px; pointer-events:none;
+    transition:opacity 1s; max-width:92vw; }
+  #touch-hint { position:absolute; right:12px; bottom:10px; z-index:4; font-size:11px; color:#7787a5;
+    text-align:right; line-height:1.7; pointer-events:none; display:none; }
+
+  /* ---------- Panels (map / clear) ---------- */
+  .panel-wrap { position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+    background:rgba(3,5,10,.66); z-index:8; }
+  .panel { width:min(560px,94vw); max-height:92vh; overflow:auto; background:#0b101d; border:1px solid #46506b;
+    border-radius:10px; padding:18px; }
+  .panel h2 { font-size:17px; letter-spacing:2px; margin-bottom:10px; color:#eaf0ff; }
+  .panel p { font-size:13px; line-height:1.8; color:#b9c4da; margin-bottom:10px; }
+  .btn { display:block; width:100%; height:48px; margin-top:8px; padding:0 14px; text-align:left;
+    white-space:nowrap; overflow:hidden; font-size:14px; letter-spacing:1px; color:#e6ecf9;
+    background:#182136; border:1px solid #46506b; border-radius:6px; cursor:pointer; }
+  .btn:hover { background:#1f2c4a; }
+  .btn.danger { color:#ff9aa5; border-color:#6e3540; }
+  .gate-row { display:block; width:100%; height:48px; margin-top:8px; padding:0 14px; line-height:48px;
+    text-align:left; white-space:nowrap; overflow:hidden; font-size:14px; letter-spacing:1px;
+    background:#101828; border:1px solid #39445f; border-radius:6px; color:#c8d3e8; }
+  .gate-row .st-locked { color:#ff8089; float:right; }
+  .gate-row .st-open   { color:#7df0c8; float:right; }
+  .gate-row .st-future { color:#9aa7c2; float:right; }
+  #mapcanvas { width:100%; height:auto; display:block; background:#070b14; border:1px solid #2c3852; border-radius:6px; }
+
+  /* ---------- Title screen ---------- */
+  #title { position:absolute; inset:0; z-index:10; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; background:radial-gradient(ellipse at 50% 42%, #0d1526 0%, #05070d 70%); }
+  #title img { width:min(680px,92vw); height:auto; border-radius:6px;
+    box-shadow:0 12px 60px rgba(0,0,0,.8), 0 0 42px rgba(255,40,60,.12); }
+  #start-prompt { margin-top:34px; font-size:17px; letter-spacing:4px; color:#e8eefb;
+    animation:blink 1.6s ease-in-out infinite; cursor:pointer; padding:12px 30px; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.35} }
+  #version { position:absolute; bottom:10px; left:0; right:0; text-align:center;
+    font-size:11px; color:#5b6579; letter-spacing:2px; }
+  #testout { position:absolute; inset:0; z-index:20; background:#0a0e18; color:#b8ffd9;
+    font:12px/1.6 monospace; padding:16px; overflow:auto; white-space:pre-wrap; display:none; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game"></canvas>
+
+  <div id="hud">
+    <div class="left">
+      <div class="hp" id="hp"></div>
+      <div><span class="chip area" id="area-name">AREA 1 — 都会・夜</span></div>
+    </div>
+    <div class="right">
+      <div>
+        <span class="chip locked" id="chip-dash">⚡ DASH — LOCKED</span>
+        <span class="chip weapon">RIFLE</span>
+      </div>
+      <button class="chip" id="btn-map">🗺 MAP (M)</button>
+    </div>
+  </div>
+  <div id="toast"></div>
+  <div id="controls-note"></div>
+  <div id="touch-hint">◀ ▶ 長押し：移動<br>↑フリック：ジャンプ／↓：しゃがむ<br>左右フリック：ダッシュ／2回タップ：射撃</div>
+
+  <div class="panel-wrap" id="map-wrap">
+    <div class="panel">
+      <h2>MAP — AREA 1「都会・夜」</h2>
+      <canvas id="mapcanvas" width="520" height="176"></canvas>
+      <div id="gate-list"></div>
+      <p style="margin-top:12px">操作：←→／AD 移動、上／W ジャンプ、下／S しゃがむ・降りる、Shift／X ダッシュ、Z／J 射撃、M マップ。梯子は上下キー。車の陰（しゃがむ／密着）がスナイパーのレーザーを遮ります。</p>
+      <button class="btn" id="btn-map-close">▶ マップを閉じる</button>
+      <button class="btn danger" id="btn-reset">⚠ セーブデータを削除して最初から</button>
+    </div>
+  </div>
+
+  <div class="panel-wrap" id="clear-wrap">
+    <div class="panel">
+      <h2>AREA 1 CLEAR — 脱出地点に到達</h2>
+      <p id="clear-stats"></p>
+      <p>試作 v0.1 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
+      <button class="btn" id="btn-continue">▶ 探索を続ける</button>
+      <button class="btn" id="btn-to-title">▶ タイトルへ戻る</button>
+    </div>
+  </div>
+
+  <div id="title">
+    <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
+    <div id="start-prompt">TAP TO START</div>
+    <div id="version">prototype v0.1</div>
+  </div>
+
+  <pre id="testout"></pre>
+</div>
+
+<script>
+'use strict';
+/* =====================================================================
+   REDLINE AGENT — Backtrack Protocol  prototype v0.1
+   Single-file Metroidvania slice: Area 1 "都会・夜"
+   Core logic (world/physics/combat/gates/save) is DOM-free so it can be
+   exercised headlessly via window.__RL.runTests() (open with ?test=1).
+   ===================================================================== */
+
+/* ---------------- World data ---------------- */
+const WORLD_W = 5280, WORLD_H = 1080;
+const ROOM_W = 480, ROOM_H = 270, ROOM_COLS = 11, ROOM_ROWS = 4;
+const SAVE_KEY = 'redline-backtrack-save-v1';
+
+// Solid slabs: roofs, grounds, walls. {x,y,w,h}
+const SOLIDS = [
+  // street ground (gap 2480..2760 is the dash gate chasm)
+  {x:-80, y:700, w:1520, h:90}, {x:1560, y:700, w:920, h:90},
+  {x:2760, y:700, w:2600, h:90},
+  // pit walls + floor (below the gap)
+  {x:2440, y:700, w:40, h:340}, {x:2760, y:700, w:40, h:340},
+  {x:2440, y:1010, w:360, h:70},
+  // subway floor + end walls (600..2400, floor top 1010, ceiling underside 800)
+  {x:560, y:1010, w:1880, h:70},
+  {x:560, y:790, w:40, h:290},            // west wall
+  {x:2400, y:790, w:40, h:290},           // east wall (behind rubble)
+  // rooftops (slabs)
+  {x:240,  y:380, w:660, h:26},           // B1
+  {x:1000, y:430, w:700, h:26},           // B2
+  {x:1800, y:400, w:550, h:26},           // B3 (dash cache)
+  {x:3350, y:420, w:700, h:26},           // B4 (sniper perch)
+  {x:4400, y:460, w:500, h:26},           // B5
+  // world edge walls
+  {x:-80, y:0, w:40, h:1080}, {x:5280, y:0, w:40, h:1080},
+];
+// One-way platforms {x,y,w}
+const PLATFORMS = [
+  {x:4180, y:580, w:180}, {x:2560, y:560, w:150},
+  {x:940, y:560, w:120}, {x:3060, y:600, w:140},
+];
+// Ladders {x,y,w,h} (y = top)
+const LADDERS = [
+  {x:308,  y:380, w:30, h:320},   // street -> B1 roof
+  {x:1490, y:700, w:30, h:310, exitX:1394},   // street hatch -> subway
+  {x:2496, y:700, w:30, h:310, exitX:2420},   // pit floor -> street (west side only)
+  {x:3972, y:420, w:30, h:280},   // street -> B4 roof (behind sniper)
+  {x:4822, y:460, w:30, h:240},   // street -> B5 roof
+];
+// Cars: cover + standable solids {x,y,w,h,color}
+const CARS = [
+  {x:660,  y:648, w:118, h:52, c:'#5a6f8f'}, {x:1230, y:648, w:104, h:52, c:'#7a4a4a'},
+  {x:3030, y:648, w:118, h:52, c:'#4f6152'}, {x:3180, y:648, w:118, h:52, c:'#6b5a7a'},
+  {x:3820, y:648, w:104, h:52, c:'#546a86'}, {x:4520, y:648, w:118, h:52, c:'#77684a'},
+];
+// Cover props on roofs (AC units) — block shots geometrically
+const PROPS = [
+  {x:1180, y:386, w:56, h:44}, {x:1980, y:356, w:56, h:44},
+  {x:3880, y:376, w:56, h:44}, {x:4620, y:416, w:56, h:44},
+];
+const ALL_SOLIDS = SOLIDS.concat(CARS, PROPS);
+
+const SAFEHOUSE = {x:120, y:644, w:170, h:56};
+const EXTRACTION = {x:4980, y:644, w:240, h:56};
+const DASH_ITEM = {x:1900, y:342, w:28, h:28};   // on B3 roof (top=400), west of the AC prop
+
+const ENEMY_DEFS = [
+  {id:'a1', type:'agent',  x:1150, minX:1040, maxX:1360, floorY:700},
+  {id:'a2', type:'agent',  x:2050, minX:1880, maxX:2260, floorY:1010},
+  {id:'a3', type:'agent',  x:3150, minX:3040, maxX:3320, floorY:700},
+  {id:'a4', type:'agent',  x:4450, minX:4340, maxX:4720, floorY:700},
+  {id:'s1', type:'sniper', x:3368, floorY:420, zone:{x0:2900, x1:3345, levelY:700}},
+  {id:'s2', type:'sniper', x:1420, floorY:430, zone:{x0:1760, x1:2380, levelY:400}},
+];
+const GATES = [
+  {id:'dash',    name:'⚡ ダッシュゲート（長い溝）', col:5, row:2, need:'DASH'},
+  {id:'laser',   name:'🔴 スナイパーのレーザーゲート', col:6, row:2, need:'SNIPER撃破'},
+  {id:'breaker', name:'🧱 瓦礫の壁（地下鉄・東）', col:4, row:3, need:'破砕弾（今後の能力）'},
+];
+const PICKUPS = [
+  {id:'hp1', x:4660, y:418, taken:false},   // B5 roof
+  {id:'hp2', x:2300, y:968, taken:false},   // subway east, near rubble
+];
+
+/* ---------------- Physics constants ---------------- */
+const GRAV=1600, RUN=272, JUMP=645, DASH_SPEED=780, DASH_TIME=0.16, DASH_CD=0.55;
+const P_W=26, P_H=56, P_H_CROUCH=36;
+
+/* ---------------- State ---------------- */
+function createState(){
+  return {
+    t:0, startedAt:0,
+    player:{ x:200, y:644, vx:0, vy:0, face:1, onGround:false, crouch:false,
+             climb:false, dashT:0, dashCd:0, dashDir:1, hp:5, maxHp:5,
+             invulnT:0, shootCd:0, dropT:0, walkT:0, muzzleT:0, dead:false },
+    dash:false, cleared:false, kills:0,
+    enemies: ENEMY_DEFS.map(d=>({ ...d, hp:1, alive:true, dir:-1, aimT:0, fireT:0, warnT:0, walkT:0 })),
+    bullets:[], tracers:[],
+    explored:{}, gatesSeen:{}, pickups: PICKUPS.map(p=>({...p})),
+    saveFlashT:0, clearShown:false,
+  };
+}
+function serialize(s){
+  return { dash:s.dash, cleared:s.cleared, kills:s.kills,
+    deadSnipers: s.enemies.filter(e=>e.type==='sniper'&&!e.alive).map(e=>e.id),
+    explored:s.explored, gatesSeen:s.gatesSeen,
+    pickupsTaken: s.pickups.filter(p=>p.taken).map(p=>p.id) };
+}
+function applySave(s, d){
+  if(!d) return s;
+  s.dash = !!d.dash; s.cleared = !!d.cleared; s.kills = d.kills||0;
+  s.explored = d.explored||{}; s.gatesSeen = d.gatesSeen||{};
+  (d.deadSnipers||[]).forEach(id=>{ const e=s.enemies.find(e=>e.id===id); if(e) e.alive=false; });
+  (d.pickupsTaken||[]).forEach(id=>{ const p=s.pickups.find(p=>p.id===id); if(p) p.taken=true; });
+  return s;
+}
+function gateStatus(s, id){
+  if(id==='dash')    return s.dash ? 'open' : 'locked';
+  if(id==='laser')   { const sn=s.enemies.find(e=>e.id==='s1'); return (sn&&!sn.alive) ? 'open' : 'locked'; }
+  if(id==='breaker') return 'future';
+  return 'locked';
+}
+
+/* ---------------- Geometry helpers ---------------- */
+function rectsOverlap(a,b){ return a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y; }
+function segHitsRect(x1,y1,x2,y2,r){
+  // segment vs AABB (slab method)
+  let tmin=0, tmax=1;
+  const dx=x2-x1, dy=y2-y1;
+  if(Math.abs(dx)<1e-9){ if(x1<r.x||x1>r.x+r.w) return false; }
+  else { let t1=(r.x-x1)/dx, t2=(r.x+r.w-x1)/dx; if(t1>t2)[t1,t2]=[t2,t1];
+    tmin=Math.max(tmin,t1); tmax=Math.min(tmax,t2); if(tmin>tmax) return false; }
+  if(Math.abs(dy)<1e-9){ if(y1<r.y||y1>r.y+r.h) return false; }
+  else { let t1=(r.y-y1)/dy, t2=(r.y+r.h-y1)/dy; if(t1>t2)[t1,t2]=[t2,t1];
+    tmin=Math.max(tmin,t1); tmax=Math.min(tmax,t2); if(tmin>tmax) return false; }
+  return true;
+}
+function losBlocked(x1,y1,x2,y2, includeCars){
+  const set = includeCars ? ALL_SOLIDS : SOLIDS.concat(PROPS);
+  for(const r of set){ if(segHitsRect(x1,y1,x2,y2,r)) return true; }
+  return false;
+}
+// Is the player covered from a shooter at (sx,sy)? Cars + props + solids block.
+// Extra rule: crouching right behind a car (or hugging it standing) counts as cover.
+function playerCovered(s, sx, sy){
+  const p=s.player, cx=p.x+P_W/2, cy=p.y+pH(p)/2;
+  if(losBlocked(sx,sy,cx,cy,true)) return true;
+  const dirToShooter = Math.sign(sx-cx) || 1;
+  for(const c of CARS){
+    const carCx=c.x+c.w/2;
+    if(Math.sign(carCx-cx)!==dirToShooter) continue;
+    const gap=Math.abs(carCx-cx)-c.w/2;
+    if(p.crouch && gap<95) return true;
+    if(!p.crouch && gap<36) return true;
+  }
+  return false;
+}
+
+/* ---------------- Player physics step ---------------- */
+function pH(p){ return p.crouch?P_H_CROUCH:P_H; }
+function playerRect(p){ return {x:p.x, y:p.y, w:P_W, h:pH(p)}; }
+function stepPlayer(s, inp, dt){
+  const p=s.player;
+  p.shootCd=Math.max(0,p.shootCd-dt); p.dashCd=Math.max(0,p.dashCd-dt);
+  p.invulnT=Math.max(0,p.invulnT-dt); p.dropT=Math.max(0,p.dropT-dt);
+  p.muzzleT=Math.max(0,p.muzzleT-dt);
+  const feetBefore = p.y + (p.crouch?P_H_CROUCH:P_H);
+
+  // crouch state (ground only)
+  const wantCrouch = !!inp.down && p.onGround && !p.climb;
+  if(wantCrouch && !p.crouch){ p.y += (P_H-P_H_CROUCH); p.crouch=true; }
+  else if(!wantCrouch && p.crouch){
+    const head={x:p.x, y:p.y-(P_H-P_H_CROUCH), w:P_W, h:P_H};
+    if(!ALL_SOLIDS.some(r=>rectsOverlap(head,r))){ p.y -= (P_H-P_H_CROUCH); p.crouch=false; }
+  }
+
+  // ladder check
+  const cx=p.x+P_W/2, cy=p.y+(p.crouch?P_H_CROUCH:P_H)/2;
+  const ladder = LADDERS.find(l=> cx>l.x-6 && cx<l.x+l.w+6 && cy>l.y-72 && cy<l.y+l.h+8);
+  const atTop = ladder && (p.y+pH(p)) <= ladder.y+4;
+  const atBottom = ladder && (p.y+pH(p)) >= ladder.y+ladder.h-4;
+  if(!p.climb && ladder && ((inp.up && !atTop) || (inp.down && !atBottom)) && !(inp.jumpPressed)){
+    p.climb=true; p.vx=0; p.vy=0; p.onGround=false; p.x=ladder.x+ladder.w/2-P_W/2;
+  }
+  if(p.climb && (inp.left||inp.right) && !inp.up && !inp.down){
+    // step off the ladder sideways when there is ground below (e.g. at a ladder top)
+    const below={x:p.x, y:p.y+pH(p)+2, w:P_W, h:5};
+    if(ALL_SOLIDS.some(r=>rectsOverlap(below,r))) p.climb=false;
+  }
+  if(p.climb){
+    if(inp.jumpPressed){ p.climb=false; p.vy=-JUMP*0.7; }
+    else {
+      const sp=(inp.down?170:0)-(inp.up?170:0);
+      p.vy=sp; p.vx=0;
+      p.y+=p.vy*dt;
+      if(ladder){ p.x=ladder.x+ladder.w/2-P_W/2;
+        if(p.y+(p.crouch?P_H_CROUCH:P_H) > ladder.y+ladder.h+4 && sp>0){ p.climb=false; }
+        if(p.y < ladder.y-((p.crouch?P_H_CROUCH:P_H))-4 && sp<0){ p.climb=false; p.y=ladder.y-(p.crouch?P_H_CROUCH:P_H); if(ladder.exitX!==undefined) p.x=ladder.exitX; }
+      } else p.climb=false;
+      // settle onto ground when climbing down onto a floor
+      const r=playerRect(p);
+      for(const sol of ALL_SOLIDS){ if(rectsOverlap(r,sol)){ p.y=sol.y-r.h; p.climb=false; p.onGround=true; } }
+      p.walkT+=dt*4;
+      return;
+    }
+  }
+
+  // horizontal movement
+  let target=0;
+  if(!p.crouch || !p.onGround){
+    if(inp.left) target-=RUN;
+    if(inp.right) target+=RUN;
+  }
+  if(inp.left) p.face=-1; else if(inp.right) p.face=1;
+  const accel = p.onGround?2600:1800;
+  if(p.dashT>0){
+    p.dashT-=dt; p.vx=p.dashDir*DASH_SPEED;
+  } else if(target!==0){
+    p.vx += Math.sign(target-p.vx)*Math.min(Math.abs(target-p.vx), accel*dt);
+  } else if(p.onGround){
+    const f=3000*dt; p.vx = Math.abs(p.vx)<=f?0:p.vx-Math.sign(p.vx)*f;
+  } else {
+    p.vx *= Math.pow(0.12, dt); // slight air drag when no input... keep momentum mostly
+    if(Math.abs(p.vx)<4) p.vx=0;
+  }
+  if(inp.dashPressed && s.dash && p.dashCd<=0 && p.dashT<=0){
+    p.dashT=DASH_TIME; p.dashCd=DASH_CD;
+    p.dashDir = inp.left?-1 : inp.right?1 : p.face; p.face=p.dashDir;
+    p.vx=p.dashDir*DASH_SPEED;
+  }
+  // gravity (air-dash hover: no gravity during dash; upward velocity is kept, falling is halted)
+  if(p.dashT>0 && !p.onGround){ if(p.vy>0) p.vy=0; }
+  else p.vy += GRAV*dt;
+  if(p.vy>980) p.vy=980;
+  // jump (down+jump on a one-way platform = drop through instead)
+  const onOneWay = p.onGround && PLATFORMS.some(pl=> Math.abs((p.y+(p.crouch?P_H_CROUCH:P_H))-pl.y)<2 && p.x+P_W>pl.x && p.x<pl.x+pl.w)
+                   && !ALL_SOLIDS.some(sol=> Math.abs((p.y+(p.crouch?P_H_CROUCH:P_H))-sol.y)<2 && p.x+P_W>sol.x && p.x<sol.x+sol.w);
+  if(inp.jumpPressed && p.onGround){
+    if(inp.down && onOneWay){ p.dropT=0.25; p.onGround=false; p.y+=2; }
+    else { p.vy=-JUMP; p.onGround=false; }
+  }
+  if(!inp.jumpHeld && p.vy<-250) p.vy=-250; // variable jump height (cut once per frame is fine at fixed dt)
+
+  // integrate X
+  p.x += p.vx*dt;
+  let r=playerRect(p);
+  for(const sol of ALL_SOLIDS){
+    if(rectsOverlap(r,sol)){
+      if(p.vx>0) p.x=sol.x-P_W; else if(p.vx<0) p.x=sol.x+sol.w;
+      p.vx=0; r=playerRect(p);
+    }
+  }
+  p.x=Math.max(-30, Math.min(WORLD_W-P_W, p.x));
+  // integrate Y
+  const prevFeet = feetBefore, prevTop = p.y;
+  p.y += p.vy*dt;
+  p.onGround=false;
+  r=playerRect(p);
+  for(const sol of ALL_SOLIDS){
+    if(rectsOverlap(r,sol)){
+      if(p.vy>0 && prevFeet<=sol.y+1){ p.y=sol.y-r.h; p.vy=0; p.onGround=true; }
+      else if(p.vy<0 && prevTop>=sol.y+sol.h-1){ p.y=sol.y+sol.h; p.vy=0; }
+      else if(p.vy>0){ p.y=sol.y-r.h; p.vy=0; p.onGround=true; }
+      r=playerRect(p);
+    }
+  }
+  // one-way platforms
+  if(p.vy>=0 && p.dropT<=0){
+    const feet=p.y+r.h;
+    for(const pl of PLATFORMS){
+      if(p.x+P_W>pl.x && p.x<pl.x+pl.w && prevFeet<=pl.y+1 && feet>=pl.y){
+        p.y=pl.y-r.h; p.vy=0; p.onGround=true; r=playerRect(p);
+      }
+    }
+  }
+  if(Math.abs(p.vx)>12 && p.onGround) p.walkT+=dt*Math.abs(p.vx)*0.045; else if(p.onGround) p.walkT=0;
+}
+/* ---------------- Combat ---------------- */
+function enemyRect(e){ return {x:e.x-13, y:e.floorY-54, w:26, h:54}; }
+function playerShoot(s){
+  const p=s.player;
+  if(p.shootCd>0 || p.climb) return null;
+  p.shootCd=0.22; p.muzzleT=0.07;
+  const mx=p.x+P_W/2 + p.face*(P_W/2+6), my=p.y+20;
+  let best=null, bestD=1e9;
+  for(const e of s.enemies){
+    if(!e.alive) continue;
+    const er=enemyRect(e), ecx=er.x+er.w/2, ecy=er.y+er.h/2;
+    const dx=ecx-mx, dy=ecy-my;
+    if(Math.sign(dx)!==p.face && Math.abs(dx)>24) continue;
+    const d=Math.hypot(dx,dy);
+    if(d>540 || Math.abs(dy)>300) continue;
+    if(losBlocked(mx,my,ecx,ecy,true)) continue;
+    if(d<bestD){ bestD=d; best=e; }
+  }
+  const endX = best? enemyRect(best).x+13 : mx+p.face*540;
+  const endY = best? enemyRect(best).y+27 : my;
+  s.tracers.push({x1:mx,y1:my,x2:endX,y2:endY,t:0.06});
+  if(best){ best.hp-=1; if(best.hp<=0){ best.alive=false; s.kills++; } }
+  return best;
+}
+function damagePlayer(s, kx){
+  const p=s.player;
+  if(p.invulnT>0 || p.dead) return;
+  p.hp-=1; p.invulnT=1.2; p.vx=(kx||0); p.vy=-240; p.climb=false;
+  if(p.hp<=0) p.dead=true;
+}
+function respawn(s){
+  const p=s.player;
+  p.x=200; p.y=644; p.vx=0; p.vy=0; p.hp=p.maxHp; p.dead=false; p.climb=false; p.invulnT=1.5;
+  // regular agents revive; snipers stay dead (spec §6)
+  for(const e of s.enemies) if(e.type==='agent'){ e.alive=true; e.hp=1; e.x=ENEMY_DEFS.find(d=>d.id===e.id).x; e.aimT=0; e.fireT=0; }
+  s.bullets.length=0;
+}
+
+/* ---------------- Enemy / world step ---------------- */
+function stepEnemies(s, dt){
+  const p=s.player, pcx=p.x+P_W/2, pcy=p.y+pH(p)/2;
+  for(const e of s.enemies){
+    if(!e.alive) continue;
+    const er=enemyRect(e), ecx=er.x+13, ecy=er.y+24;
+    if(e.type==='agent'){
+      const dist=Math.abs(pcx-ecx), dyOk=Math.abs(pcy-ecy)<130;
+      const sees = dist<500 && dyOk && !losBlocked(ecx,ecy,pcx,pcy,true);
+      if(sees && !p.dead){
+        e.dir = pcx<ecx?-1:1; e.aimT+=dt;
+        e.fireT-=dt;
+        if(e.aimT>0.7 && e.fireT<=0){
+          e.fireT=1.5;
+          const a=Math.atan2(pcy-ecy, pcx-ecx);
+          s.bullets.push({x:ecx+e.dir*16, y:ecy, vx:Math.cos(a)*540, vy:Math.sin(a)*540, t:1.6});
+        }
+      } else {
+        e.aimT=0; e.fireT=0.4;
+        e.x += e.dir*52*dt; e.walkT+=dt*5;
+        if(e.x<e.minX){ e.x=e.minX; e.dir=1; } if(e.x>e.maxX){ e.x=e.maxX; e.dir=-1; }
+      }
+    } else if(e.type==='sniper'){
+      // laser gate: warn (laser locked on player) -> fire after 1.2s if still exposed
+      const inZone = pcx>e.zone.x0 && pcx<e.zone.x1 && Math.abs((p.y+pH(p))-e.zone.levelY)<70 && !p.dead;
+      const covered = inZone && playerCovered(s, ecx, ecy);
+      e.laserOn = inZone;
+      e.laserCovered = covered;
+      if(inZone && !covered){
+        e.warnT+=dt;
+        e.laserX=pcx; e.laserY=pcy;
+        if(e.warnT>=1.2){
+          e.warnT=0; damagePlayer(s, (pcx<ecx?-260:260));
+          s.tracers.push({x1:ecx,y1:ecy,x2:pcx,y2:pcy,t:0.09, enemy:true});
+        }
+      } else {
+        e.warnT=Math.max(0, e.warnT-dt*2);
+        // sweeping search beam across the zone at floor level
+        const mid=(e.zone.x0+e.zone.x1)/2, half=(e.zone.x1-e.zone.x0)/2;
+        e.laserX = mid + Math.sin(s.t*0.55 + e.x)*half*0.92;
+        e.laserY = e.zone.levelY-6;
+        // touching the sweeping beam while exposed also hurts (grace via invuln)
+        if(inZone && !covered && !p.climb){
+          // distance from player center to beam segment
+          const dSeg = pointSegDist(pcx,pcy, ecx,ecy, e.laserX,e.laserY);
+          if(dSeg<13) damagePlayer(s, (pcx<ecx?-260:260));
+        }
+      }
+    }
+  }
+  // bullets
+  for(let i=s.bullets.length-1;i>=0;i--){
+    const b=s.bullets[i]; b.t-=dt; b.x+=b.vx*dt; b.y+=b.vy*dt;
+    const hitWall = ALL_SOLIDS.some(r=> b.x>r.x&&b.x<r.x+r.w&&b.y>r.y&&b.y<r.y+r.h);
+    const pr=playerRect(s.player);
+    const hitP = !s.player.dead && b.x>pr.x&&b.x<pr.x+pr.w&&b.y>pr.y&&b.y<pr.y+pr.h;
+    if(hitP){ damagePlayer(s, Math.sign(b.vx)*240); s.bullets.splice(i,1); }
+    else if(hitWall || b.t<=0) s.bullets.splice(i,1);
+  }
+  for(let i=s.tracers.length-1;i>=0;i--){ s.tracers[i].t-=dt; if(s.tracers[i].t<=0) s.tracers.splice(i,1); }
+}
+function pointSegDist(px,py,x1,y1,x2,y2){
+  const dx=x2-x1, dy=y2-y1, L2=dx*dx+dy*dy||1;
+  let t=((px-x1)*dx+(py-y1)*dy)/L2; t=Math.max(0,Math.min(1,t));
+  return Math.hypot(px-(x1+t*dx), py-(y1+t*dy));
+}
+
+/* ---------------- World step (zones, items, save triggers) ---------------- */
+function stepWorld(s, inp, dt){
+  s.t+=dt;
+  const p=s.player;
+  stepPlayer(s, inp, dt);
+  if(inp.shootPressed) playerShoot(s);
+  stepEnemies(s, dt);
+  if(p.dead){ respawn(s); s.justRespawned=true; }
+
+  // dash pickup
+  if(!s.dash && rectsOverlap(playerRect(p), DASH_ITEM)){ s.dash=true; s.justGotDash=true; }
+  // hp pickups
+  for(const pk of s.pickups){
+    if(!pk.taken && Math.abs(p.x+P_W/2-pk.x)<30 && Math.abs(p.y+pH(p)-pk.y-14)<70){
+      pk.taken=true; p.hp=Math.min(p.maxHp, p.hp+2); s.justHealed=true;
+    }
+  }
+  // explored rooms
+  const col=Math.max(0,Math.min(ROOM_COLS-1, Math.floor((p.x+P_W/2)/ROOM_W)));
+  const row=Math.max(0,Math.min(ROOM_ROWS-1, Math.floor((p.y+20)/ROOM_H)));
+  s.explored[col+','+row]=true;
+  // gate discovery
+  if(p.x>2100 && p.y>540 && p.y<810) s.gatesSeen.dash=true;
+  if(p.x>2700 && p.y>540 && p.y<810) s.gatesSeen.laser=true;
+  if(p.x>2050 && p.y>810) s.gatesSeen.breaker=true;
+  if(s.dash) s.gatesSeen.dash=true;
+  const s1=s.enemies.find(e=>e.id==='s1'); if(s1 && !s1.alive) s.gatesSeen.laser=true;
+  // safe house: heal + save flag
+  const inSafe = rectsOverlap(playerRect(p), SAFEHOUSE);
+  s.inSafeHouse = inSafe;
+  if(inSafe && (p.hp<p.maxHp || s.dirty)){ p.hp=p.maxHp; s.justSaved=true; }
+  if(s.dash || (s1&&!s1.alive) || s.cleared) s.dirty=true;
+  // extraction
+  if(!s.cleared && rectsOverlap(playerRect(p), EXTRACTION)){ s.cleared=true; s.justCleared=true; s.dirty=true; }
+  // fell out of world (safety net)
+  if(p.y>WORLD_H+160){ p.hp=0; p.dead=true; respawn(s); s.justRespawned=true; }
+}
+
+/* ---------------- Save / load (browser storage, guarded) ---------------- */
+function storageSave(s){
+  try{ if(typeof localStorage!=='undefined') localStorage.setItem(SAVE_KEY, JSON.stringify(serialize(s))); }catch(e){}
+}
+function storageLoad(){
+  try{ if(typeof localStorage!=='undefined'){ const raw=localStorage.getItem(SAVE_KEY); return raw?JSON.parse(raw):null; } }catch(e){}
+  return null;
+}
+function storageClear(){
+  try{ if(typeof localStorage!=='undefined') localStorage.removeItem(SAVE_KEY); }catch(e){}
+}
+/* =====================================================================
+   BROWSER LAYER (rendering + input + loop) — skipped under Node.
+   ===================================================================== */
+const IS_BROWSER = (typeof document!=='undefined') && !!document.getElementById;
+if(IS_BROWSER){
+
+const cv=document.getElementById('game'), ctx=cv.getContext('2d');
+const mapCv=document.getElementById('mapcanvas'), mctx=mapCv.getContext('2d');
+let VW=960, VH=540, SCALE=1;
+function resize(){
+  const dpr=Math.min(1.5, window.devicePixelRatio||1);
+  cv.width=Math.floor(innerWidth*dpr); cv.height=Math.floor(innerHeight*dpr);
+  SCALE=cv.height/540; VW=cv.width/SCALE; VH=540;
+}
+addEventListener('resize', resize); resize();
+
+/* seeded rand for stable decoration */
+function srand(seed){ let t=seed+0x6D2B79F5; return function(){ t=Math.imul(t^t>>>15, t|1); t^=t+Math.imul(t^t>>>7, t|61); return ((t^t>>>14)>>>0)/4294967296; }; }
+
+/* --- pre-rendered parallax layers (1600x540 strips, tiled) --- */
+function makeSkyline(par, baseY, colDark, colWin, seed, hMin, hMax){
+  const c=document.createElement('canvas'); c.width=1600; c.height=540;
+  const g=c.getContext('2d'), rnd=srand(seed);
+  let x=0;
+  while(x<1600){
+    const w=50+rnd()*110, h=hMin+rnd()*(hMax-hMin);
+    g.fillStyle=colDark; g.fillRect(x, baseY-h, w, h+200);
+    if(rnd()<0.3){ g.fillRect(x+w*0.3, baseY-h-16, w*0.16, 16); } // water tower / antenna block
+    g.fillStyle=colWin;
+    for(let wy=baseY-h+12; wy<baseY-8; wy+=15)
+      for(let wx=x+7; wx<x+w-8; wx+=13)
+        if(rnd()<0.34){ g.globalAlpha=0.25+rnd()*0.6; g.fillRect(wx,wy,5,7); }
+    g.globalAlpha=1;
+    x+=w+2+rnd()*14;
+  }
+  return c;
+}
+const farLayer  = makeSkyline(0.25, 470, '#0a1120', '#ffd98a', 1234, 120, 300);
+const midLayer  = makeSkyline(0.55, 505, '#0e1830', '#ffe9b0', 987, 70, 200);
+
+const FACADES=[ {x:240,w:660,roof:380},{x:1000,w:700,roof:430},{x:1800,w:550,roof:400},
+                {x:3350,w:700,roof:420},{x:4400,w:500,roof:460} ];
+
+/* --- rain --- */
+const rain=[]; for(let i=0;i<150;i++) rain.push({x:Math.random()*1400,y:Math.random()*700,s:520+Math.random()*380,l:11+Math.random()*10});
+function drawRain(dt){
+  ctx.strokeStyle='rgba(170,195,235,0.34)'; ctx.lineWidth=1.1; ctx.beginPath();
+  for(const r of rain){
+    r.y+=r.s*dt; r.x-=r.s*0.18*dt;
+    if(r.y>VH+20){ r.y=-20; r.x=Math.random()*(VW+200); }
+    if(r.x<-20) r.x+=VW+40;
+    ctx.moveTo(r.x,r.y); ctx.lineTo(r.x- r.l*0.18, r.y+r.l);
+  }
+  ctx.stroke();
+}
+
+/* --- character drawing --- */
+function drawRei(p){
+  const feet=p.y+(p.crouch?P_H_CROUCH:P_H), cx=p.x+P_W/2;
+  ctx.save(); ctx.translate(cx, feet); ctx.scale(p.face,1);
+  if(p.invulnT>0 && Math.floor(p.invulnT*14)%2===0) ctx.globalAlpha=0.35;
+  const moving=Math.abs(p.vx)>20 && p.onGround, ph=p.walkT*2.4;
+  const swing=moving?Math.sin(ph)*9:0, swing2=moving?Math.sin(ph+Math.PI)*9:0;
+  const air=!p.onGround && !p.climb;
+  ctx.lineCap='round';
+  if(p.climb){
+    ctx.strokeStyle='#20222b'; ctx.lineWidth=6;
+    ctx.beginPath(); ctx.moveTo(-3,0); ctx.lineTo(-6,-16); ctx.moveTo(3,0); ctx.lineTo(7,-13); ctx.stroke();
+    ctx.fillStyle='#262833'; ctx.fillRect(-7,-38,14,24);
+    ctx.strokeStyle='#262833'; ctx.beginPath(); ctx.moveTo(-5,-34); ctx.lineTo(-11,-46); ctx.moveTo(5,-34); ctx.lineTo(11,-48); ctx.stroke();
+  } else if(p.crouch){
+    ctx.strokeStyle='#20222b'; ctx.lineWidth=6;
+    ctx.beginPath(); ctx.moveTo(-3,0); ctx.lineTo(-9,-8); ctx.lineTo(-4,-15); ctx.moveTo(3,0); ctx.lineTo(9,-7); ctx.lineTo(5,-14); ctx.stroke();
+    ctx.fillStyle='#262833'; ctx.fillRect(-8,-30,16,17);
+  } else {
+    ctx.strokeStyle='#20222b'; ctx.lineWidth=6;
+    ctx.beginPath();
+    if(air){ ctx.moveTo(-3,0); ctx.lineTo(-8,-12); ctx.moveTo(3,0); ctx.lineTo(10,-9); }
+    else { ctx.moveTo(-3,0); ctx.lineTo(swing*0.55,-1); ctx.moveTo(3,0); ctx.lineTo(swing2*0.55,-1); }
+    ctx.stroke();
+    const lean=p.dashT>0?5:(moving?2:0);
+    ctx.fillStyle='#262833';
+    ctx.beginPath(); ctx.moveTo(-8,-14); ctx.lineTo(8+lean,-14); ctx.lineTo(9+lean,-40); ctx.lineTo(-7,-40); ctx.closePath(); ctx.fill();
+    ctx.fillStyle='#3d4356'; ctx.fillRect(-7,-40,4,26); // back panel shade
+    ctx.fillStyle='#d7dce8'; ctx.beginPath(); ctx.moveTo(1,-39); ctx.lineTo(6,-39); ctx.lineTo(3,-31); ctx.closePath(); ctx.fill(); // shirt
+    ctx.fillStyle='#a33b46'; ctx.fillRect(2,-38,3,9); // tie hint
+  }
+  if(!p.climb){
+    // rifle (held forward)
+    const ry=p.crouch?-24:-30;
+    ctx.save(); ctx.translate(4,ry); if(p.dashT>0) ctx.rotate(0.1);
+    ctx.fillStyle='#101219'; ctx.fillRect(0,-3,30,6); ctx.fillRect(24,-5,10,3); ctx.fillRect(6,3,7,5);
+    ctx.fillStyle='#ff3b47'; ctx.fillRect(27,-6,2,2); // red dot sight
+    if(p.muzzleT>0){ ctx.fillStyle='rgba(255,210,120,0.95)'; ctx.beginPath(); ctx.arc(38,-3,6,0,7); ctx.fill(); }
+    ctx.restore();
+    // arm
+    ctx.strokeStyle='#262833'; ctx.lineWidth=5;
+    ctx.beginPath(); ctx.moveTo(2,ry+8); ctx.lineTo(12,ry+2); ctx.stroke();
+  }
+  // head + hair (wolf cut, dark w/ purple sheen)
+  const hy=p.climb?-52:(p.crouch?-44:-54);
+  ctx.fillStyle='#e9bc92'; ctx.beginPath(); ctx.arc(1,hy+6,7,0,7); ctx.fill();
+  ctx.fillStyle='#171522';
+  ctx.beginPath(); ctx.arc(0,hy+3,8.5,0,7); ctx.fill();
+  ctx.fillRect(-8,hy+2,6,13); ctx.fillRect(3,hy+4,7,9); // side locks
+  ctx.strokeStyle='rgba(122,102,220,0.8)'; ctx.lineWidth=1.6;
+  ctx.beginPath(); ctx.arc(0,hy+3,8.5,Math.PI*1.15,Math.PI*1.55); ctx.stroke();
+  ctx.restore();
+  if(p.dashT>0){ // dash streaks
+    ctx.strokeStyle='rgba(125,240,200,0.5)'; ctx.lineWidth=2;
+    for(let i=0;i<3;i++){ const yy=p.y+12+i*13; ctx.beginPath();
+      ctx.moveTo(p.x - p.face*(10+i*7), yy); ctx.lineTo(p.x - p.face*(44+i*9), yy); ctx.stroke(); }
+  }
+}
+function drawAgent(e){
+  const er=enemyRect(e), cx=er.x+13, feet=e.floorY;
+  ctx.save(); ctx.translate(cx,feet); ctx.scale(e.dir,1);
+  const ph=e.walkT*2;
+  ctx.strokeStyle='#1c1e26'; ctx.lineWidth=6; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(-3,0); ctx.lineTo(Math.sin(ph)*5,-2); ctx.moveTo(3,0); ctx.lineTo(Math.sin(ph+3.1)*5,-2); ctx.stroke();
+  ctx.fillStyle='#2c3140'; ctx.fillRect(-8,-40,16,27);
+  ctx.fillStyle='#8f2f3a'; ctx.fillRect(1,-38,3,10);
+  ctx.fillStyle='#dfb28a'; ctx.beginPath(); ctx.arc(1,-47,7,0,7); ctx.fill();
+  ctx.fillStyle='#0f1016'; ctx.fillRect(-6,-53,13,5);
+  // pistol arm (raised when aiming)
+  ctx.strokeStyle='#2c3140'; ctx.lineWidth=5;
+  const aiming=e.aimT>0.1;
+  ctx.beginPath(); ctx.moveTo(3,-32); ctx.lineTo(13, aiming?-30:-20); ctx.stroke();
+  ctx.fillStyle='#0c0d12'; ctx.fillRect(12, aiming?-32:-22, 9, 3.4);
+  ctx.restore();
+}
+function drawSniper(e){
+  const er=enemyRect(e), cx=er.x+13, feet=e.floorY;
+  ctx.save(); ctx.translate(cx,feet);
+  ctx.fillStyle='#232733';
+  ctx.beginPath(); ctx.moveTo(-9,0); ctx.lineTo(-6,-42); ctx.lineTo(7,-42); ctx.lineTo(10,0); ctx.closePath(); ctx.fill(); // long coat
+  ctx.fillStyle='#e2b48c'; ctx.beginPath(); ctx.arc(0,-48,6.6,0,7); ctx.fill();
+  ctx.fillStyle='#14151d'; ctx.fillRect(-7,-55,14,5); ctx.fillRect(-11,-51,8,3); // cap
+  ctx.strokeStyle='#0e0f14'; ctx.lineWidth=3.4;
+  ctx.beginPath(); ctx.moveTo(-2,-34); ctx.lineTo(-30,-27); ctx.stroke(); // rifle pointing left (gate side)
+  ctx.fillStyle='#ff3b47'; ctx.beginPath(); ctx.arc(-31,-27,1.8,0,7); ctx.fill();
+  ctx.restore();
+}
+
+/* --- world drawing --- */
+let camX=0, camY=120;
+function drawWorld(s, dt){
+  const p=s.player, pcx=p.x+P_W/2, pcy=p.y+28;
+  const tx=Math.max(0,Math.min(WORLD_W-VW, pcx-VW/2 + p.face*46));
+  const ty=Math.max(0,Math.min(WORLD_H-VH, pcy-VH*0.58));
+  camX+=(tx-camX)*Math.min(1,dt*6); camY+=(ty-camY)*Math.min(1,dt*6);
+
+  // sky
+  const sky=ctx.createLinearGradient(0,0,0,VH);
+  sky.addColorStop(0,'#060a18'); sky.addColorStop(0.55,'#0a1226'); sky.addColorStop(1,'#0d1526');
+  ctx.fillStyle=sky; ctx.fillRect(0,0,VW,VH);
+  ctx.fillStyle='#e8ecf4'; ctx.beginPath(); ctx.arc(VW*0.82 - (camX*0.1%300), 54, 21, 0, 7); ctx.fill(); // moon
+  ctx.fillStyle='rgba(232,236,244,0.13)'; ctx.beginPath(); ctx.arc(VW*0.82 - (camX*0.1%300)-9, 48, 17, 0, 7); ctx.fill();
+  for(const [layer,par] of [[farLayer,0.25],[midLayer,0.55]]){
+    const off=-(camX*par)%1600;
+    ctx.save(); ctx.scale(SCALE,SCALE);
+    for(let x=off-1600;x<VW+1600;x+=1600) ctx.drawImage(layer, x, -camY*par*0.35);
+    ctx.restore();
+  }
+  ctx.save(); ctx.scale(SCALE,SCALE); ctx.translate(-camX,-camY);
+
+  // subway backdrop
+  ctx.fillStyle='#080b12'; ctx.fillRect(560,790,1880,290);
+  ctx.fillStyle='#0d1220';
+  for(let x=620;x<2400;x+=220) ctx.fillRect(x,800,26,280); // pillars
+  ctx.fillStyle='#11182c'; ctx.fillRect(640,880,760,86);    // parked train silhouette
+  ctx.fillStyle='#ffca7a'; for(let i=0;i<6;i++){ ctx.globalAlpha=0.75; ctx.fillRect(664+i*122,902,64,30); } ctx.globalAlpha=1;
+  ctx.fillStyle='#1b2742'; for(let x=640;x<2400;x+=180) ctx.fillRect(x,806,54,7); // ceiling lights base
+  ctx.fillStyle='rgba(255,214,140,0.85)'; for(let x=640;x<2400;x+=180) ctx.fillRect(x+8,807,38,3);
+
+  // building facades
+  for(const f of FACADES){
+    const g=ctx.createLinearGradient(0,f.roof,0,700);
+    g.addColorStop(0,'#141d31'); g.addColorStop(1,'#0c1220');
+    ctx.fillStyle=g; ctx.fillRect(f.x, f.roof, f.w, 700-f.roof);
+    const rnd=srand(f.x);
+    ctx.fillStyle='#ffca7a';
+    for(let wy=f.roof+22; wy<672; wy+=30) for(let wx=f.x+16; wx<f.x+f.w-16; wx+=34){
+      if(rnd()<0.30){ ctx.globalAlpha=0.25+rnd()*0.55; ctx.fillRect(wx,wy,13,16); }
+    }
+    ctx.globalAlpha=1;
+    // roof slab + parapet
+    ctx.fillStyle='#232f49'; ctx.fillRect(f.x-4, f.roof, f.w+8, 26);
+    ctx.fillStyle='#31436a'; ctx.fillRect(f.x-4, f.roof, f.w+8, 4);
+    ctx.fillStyle='#1a2438'; ctx.fillRect(f.x+8, f.roof-12, f.w*0.2, 12); // roof rim detail
+  }
+  // water towers
+  for(const wx of [420, 3580, 4660]){
+    const slab=FACADES.find(f=> wx>f.x && wx<f.x+f.w); if(!slab) continue;
+    ctx.fillStyle='#131b2c'; ctx.fillRect(wx, slab.roof-58, 44, 40);
+    ctx.beginPath(); ctx.moveTo(wx-3,slab.roof-58); ctx.lineTo(wx+47,slab.roof-58); ctx.lineTo(wx+22,slab.roof-76); ctx.closePath(); ctx.fill();
+    ctx.fillRect(wx+6, slab.roof-18, 5, 18); ctx.fillRect(wx+33, slab.roof-18, 5, 18);
+  }
+  // solids (grounds/walls)
+  for(const r of SOLIDS){
+    if(r.h>=70 && r.w>300){ // ground slabs
+      ctx.fillStyle='#151c2c'; ctx.fillRect(r.x,r.y,r.w,r.h);
+      ctx.fillStyle='#2b3a5c'; ctx.fillRect(r.x,r.y,r.w,5);
+      ctx.fillStyle='rgba(140,180,255,0.07)'; ctx.fillRect(r.x,r.y+8,r.w,10); // wet sheen
+    } else if(r.w<=44 && r.h>100){ ctx.fillStyle='#131a2a'; ctx.fillRect(r.x,r.y,r.w,r.h); }
+  }
+  // pit hazard stripes
+  ctx.fillStyle='#c8a13a';
+  for(let i=0;i<5;i++){ ctx.fillRect(2452, 706+i*2, 16, 1); }
+  ctx.save(); ctx.translate(2620,688); ctx.fillStyle='#ffb3ba'; ctx.font='bold 13px sans-serif'; ctx.textAlign='center';
+  ctx.fillText('⚠ GAP', 0, 0); ctx.restore();
+  // subway rubble (breaker gate)
+  ctx.fillStyle='#3a4152';
+  ctx.beginPath(); ctx.moveTo(2286,1010); ctx.lineTo(2330,952); ctx.lineTo(2378,978); ctx.lineTo(2402,1010); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle='#0c0e14'; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.moveTo(2330,952); ctx.lineTo(2344,982); ctx.lineTo(2336,1000); ctx.stroke();
+  ctx.fillStyle='#ffb3ba'; ctx.font='bold 11px sans-serif'; ctx.fillText('🧱 破砕弾が必要', 2296, 940);
+  // platforms
+  ctx.fillStyle='#2a3854';
+  for(const pl of PLATFORMS){ ctx.fillRect(pl.x,pl.y,pl.w,9); ctx.fillStyle='#3d517a'; ctx.fillRect(pl.x,pl.y,pl.w,3); ctx.fillStyle='#2a3854'; }
+  // ladders
+  ctx.strokeStyle='#7d8db0'; ctx.lineWidth=3;
+  for(const l of LADDERS){
+    ctx.beginPath(); ctx.moveTo(l.x+4,l.y); ctx.lineTo(l.x+4,l.y+l.h); ctx.moveTo(l.x+l.w-4,l.y); ctx.lineTo(l.x+l.w-4,l.y+l.h); ctx.stroke();
+    ctx.lineWidth=2; ctx.beginPath();
+    for(let y=l.y+10;y<l.y+l.h;y+=16){ ctx.moveTo(l.x+4,y); ctx.lineTo(l.x+l.w-4,y); }
+    ctx.stroke();
+    ctx.lineWidth=3;
+  }
+  // props (AC units)
+  for(const pr of PROPS){
+    ctx.fillStyle='#39445e'; ctx.fillRect(pr.x,pr.y,pr.w,pr.h);
+    ctx.fillStyle='#232c42'; ctx.fillRect(pr.x+6,pr.y+6,pr.w-12,12);
+    ctx.strokeStyle='#59688c'; ctx.strokeRect(pr.x+6.5,pr.y+22.5,pr.w-13,14);
+  }
+  // cars
+  for(const c of CARS){
+    ctx.fillStyle='rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(c.x+c.w/2, 702, c.w/2, 5, 0, 0, 7); ctx.fill();
+    ctx.fillStyle=c.c;
+    roundRect(c.x, c.y+12, c.w, 30, 7); ctx.fill();
+    roundRect(c.x+16, c.y, c.w-38, 18, 6); ctx.fill();
+    ctx.fillStyle='rgba(190,220,255,0.5)'; ctx.fillRect(c.x+22, c.y+4, c.w*0.24, 11); ctx.fillRect(c.x+c.w*0.55, c.y+4, c.w*0.2, 11);
+    ctx.fillStyle='#0b0d12'; ctx.beginPath(); ctx.arc(c.x+22, c.y+42, 9, 0, 7); ctx.arc(c.x+c.w-22, c.y+42, 9, 0, 7); ctx.fill();
+    ctx.fillStyle='#5b6579'; ctx.beginPath(); ctx.arc(c.x+22, c.y+42, 4, 0, 7); ctx.arc(c.x+c.w-22, c.y+42, 4, 0, 7); ctx.fill();
+    ctx.fillStyle='rgba(255,220,130,0.9)'; ctx.fillRect(c.x+c.w-5, c.y+22, 4, 6);
+  }
+  // safe house
+  ctx.fillStyle='#12241c'; ctx.fillRect(SAFEHOUSE.x, SAFEHOUSE.y, SAFEHOUSE.w, SAFEHOUSE.h);
+  ctx.strokeStyle='#37d99a'; ctx.lineWidth=2; ctx.strokeRect(SAFEHOUSE.x+1, SAFEHOUSE.y+1, SAFEHOUSE.w-2, SAFEHOUSE.h-2);
+  ctx.fillStyle='#37d99a'; ctx.font='bold 13px sans-serif'; ctx.fillText('✚ SAFE HOUSE', SAFEHOUSE.x+18, SAFEHOUSE.y+24);
+  ctx.font='10px sans-serif'; ctx.fillStyle='#8fd8bb'; ctx.fillText('回復 / セーブ', SAFEHOUSE.x+18, SAFEHOUSE.y+42);
+  // extraction
+  ctx.fillStyle='rgba(80,160,255,0.12)'; ctx.fillRect(EXTRACTION.x, EXTRACTION.y-120, EXTRACTION.w, EXTRACTION.h+120);
+  ctx.strokeStyle='#5aa2ff'; ctx.strokeRect(EXTRACTION.x, EXTRACTION.y, EXTRACTION.w, EXTRACTION.h);
+  ctx.fillStyle='#a9caff'; ctx.font='bold 13px sans-serif'; ctx.fillText('⬆ EXTRACTION', EXTRACTION.x+52, EXTRACTION.y+26);
+  // dash item
+  if(!s.dash){
+    const bob=Math.sin(s.t*3)*4;
+    ctx.fillStyle='#1d2a44'; ctx.fillRect(DASH_ITEM.x-8, DASH_ITEM.y+50, 44, 8);
+    ctx.save(); ctx.translate(DASH_ITEM.x+14, DASH_ITEM.y+12+bob);
+    ctx.shadowColor='#7df0c8'; ctx.shadowBlur=16;
+    ctx.fillStyle='#7df0c8';
+    ctx.beginPath(); ctx.moveTo(-12,-8); ctx.lineTo(2,-8); ctx.lineTo(-4,0); ctx.lineTo(4,0); ctx.lineTo(-10,12); ctx.lineTo(-2,2); ctx.lineTo(-10,2); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle='#b9ffe9'; ctx.font='bold 11px sans-serif'; ctx.textAlign='center';
+    ctx.fillText('DASH BOOST', DASH_ITEM.x+14, DASH_ITEM.y-16); ctx.textAlign='left';
+  }
+  // hp pickups
+  for(const pk of s.pickups){ if(pk.taken) continue;
+    ctx.fillStyle='#2a1420'; ctx.fillRect(pk.x-11, pk.y-11, 22, 22);
+    ctx.strokeStyle='#ff5f6e'; ctx.strokeRect(pk.x-11, pk.y-11, 22, 22);
+    ctx.fillStyle='#ff5f6e'; ctx.fillRect(pk.x-3, pk.y-8, 6, 16); ctx.fillRect(pk.x-8, pk.y-3, 16, 6);
+  }
+  // enemies
+  for(const e of s.enemies){ if(!e.alive) continue;
+    if(e.type==='agent') drawAgent(e); else drawSniper(e);
+  }
+  // sniper lasers
+  for(const e of s.enemies){
+    if(!e.alive || e.type!=='sniper') continue;
+    const er=enemyRect(e), mx=er.x+13-31, my=er.y+27;
+    const locked=e.warnT>0.05;
+    ctx.save();
+    ctx.strokeStyle= locked? 'rgba(255,45,60,0.95)' : 'rgba(255,45,60,0.45)';
+    ctx.lineWidth= locked?2.2:1.3;
+    ctx.shadowColor='#ff2a3a'; ctx.shadowBlur= locked?10:5;
+    ctx.beginPath(); ctx.moveTo(mx,my); ctx.lineTo(e.laserX||mx, e.laserY||my); ctx.stroke();
+    ctx.fillStyle='#ff5560'; ctx.beginPath(); ctx.arc(e.laserX||mx, e.laserY||my, locked?4:2.6, 0, 7); ctx.fill();
+    if(locked){ ctx.strokeStyle='rgba(255,80,90,0.8)'; ctx.beginPath(); ctx.arc(e.laserX, e.laserY, 10+Math.sin(s.t*30)*2, 0, 7); ctx.stroke(); }
+    ctx.restore();
+  }
+  // bullets & tracers
+  ctx.fillStyle='#ffd9a0';
+  for(const b of s.bullets){ ctx.beginPath(); ctx.arc(b.x,b.y,2.6,0,7); ctx.fill(); }
+  for(const t of s.tracers){
+    ctx.strokeStyle= t.enemy? 'rgba(255,90,100,0.9)':'rgba(255,230,170,0.9)'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.moveTo(t.x1,t.y1); ctx.lineTo(t.x2,t.y2); ctx.stroke();
+  }
+  // player
+  drawRei(p);
+  ctx.restore(); // world space end
+
+  drawRain(dt);
+  // vignette
+  const vg=ctx.createRadialGradient(VW/2,VH/2,VH*0.45, VW/2,VH/2, VH*0.95);
+  vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(0,0,0,0.42)');
+  ctx.fillStyle=vg; ctx.fillRect(0,0,VW,VH);
+  if(p.invulnT>0.9){ ctx.fillStyle='rgba(255,40,60,0.10)'; ctx.fillRect(0,0,VW,VH); }
+}
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+}
+
+/* --- map --- */
+function drawMap(s){
+  const cw=520, ch=176, cellW=cw/ROOM_COLS, cellH=ch/ROOM_ROWS;
+  mctx.fillStyle='#070b14'; mctx.fillRect(0,0,cw,ch);
+  for(let r=0;r<ROOM_ROWS;r++) for(let c=0;c<ROOM_COLS;c++){
+    const seen=s.explored[c+','+r];
+    mctx.fillStyle= seen? (r===3?'#1d2c46':'#22345a') : '#0b111f';
+    mctx.fillRect(c*cellW+1, r*cellH+1, cellW-2, cellH-2);
+    if(seen){ mctx.fillStyle='rgba(255,255,255,0.10)'; mctx.fillRect(c*cellW+1, r*cellH+1, cellW-2, 3); }
+  }
+  mctx.fillStyle='#8fa5c9'; mctx.font='10px sans-serif';
+  mctx.fillText('屋上', 6, 14); mctx.fillText('街路', 6, 14+cellH*2); mctx.fillText('地下鉄', 6, 14+cellH*3);
+  // gate pins
+  for(const g of GATES){
+    if(!s.gatesSeen[g.id]) continue;
+    const st=gateStatus(s,g.id), x=g.col*cellW+cellW/2, y=g.row*cellH+cellH/2;
+    mctx.save(); mctx.translate(x,y); mctx.rotate(Math.PI/4);
+    mctx.fillStyle= st==='open'?'#37d99a': st==='future'?'#8b93a7':'#ff4d5e';
+    mctx.fillRect(-6,-6,12,12); mctx.restore();
+    mctx.fillStyle='#fff'; mctx.font='bold 11px sans-serif'; mctx.textAlign='center';
+    mctx.fillText(st==='open'?'✓':'!', x, y+4); mctx.textAlign='left';
+  }
+  // player
+  const p=s.player, px=(p.x+P_W/2)/ROOM_W*cellW, py=(p.y+20)/ROOM_H*cellH;
+  mctx.fillStyle='#7df0c8'; mctx.beginPath(); mctx.arc(px,py,4.4,0,7); mctx.fill();
+  mctx.strokeStyle='rgba(125,240,200,0.6)'; mctx.beginPath(); mctx.arc(px,py,8+Math.sin(performance.now()/240)*2,0,7); mctx.stroke();
+  // gate list (DOM)
+  const gl=document.getElementById('gate-list'); gl.innerHTML='';
+  for(const g of GATES){
+    const row=document.createElement('div'); row.className='gate-row';
+    if(!s.gatesSeen[g.id]){ row.innerHTML='？ 未発見のゲート <span class="st-future">UNKNOWN</span>'; }
+    else {
+      const st=gateStatus(s,g.id);
+      const label= st==='open'?'OPEN ✓': st==='future'?'LOCKED（今後の能力）':'LOCKED — 必要：'+g.need;
+      const cls= st==='open'?'st-open': st==='future'?'st-future':'st-locked';
+      row.innerHTML=g.name+' <span class="'+cls+'">'+label+'</span>';
+    }
+    gl.appendChild(row);
+  }
+}
+/* ---------------- Game flow ---------------- */
+let S = createState();
+const hadSave = !!storageLoad();
+if(hadSave) applySave(S, storageLoad());
+let started=false, mapOpen=false, clearOpen=false, lastSaveToast=-9;
+const $=id=>document.getElementById(id);
+const toastEl=$('toast'); let toastTimer=null;
+function toast(msg, ms){
+  toastEl.textContent=msg; toastEl.style.opacity=1;
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>toastEl.style.opacity=0, ms||2400);
+}
+if(hadSave) $('start-prompt').textContent='TAP TO CONTINUE';
+$('controls-note').innerHTML='⌨ ←→ 移動／↑ ジャンプ／↓ しゃがむ・梯子／Shift ダッシュ／Z 射撃／M マップ<br>📱 長押し 移動／↑フリック ジャンプ／左右フリック ダッシュ／2回タップ 射撃';
+setTimeout(()=>{ $('controls-note').style.opacity=0; }, 14000);
+if('ontouchstart' in window) $('touch-hint').style.display='block';
+
+function syncHud(){
+  let hp=''; for(let i=0;i<S.player.maxHp;i++) hp+= i<S.player.hp? '♥' : '<span class="off">♥</span>';
+  $('hp').innerHTML=hp;
+  const chip=$('chip-dash');
+  if(S.dash){ chip.className='chip ready'; chip.textContent='⚡ DASH — READY'; }
+  else { chip.className='chip locked'; chip.textContent='⚡ DASH — LOCKED'; }
+}
+function startGame(){
+  if(started) return; started=true;
+  $('title').style.display='none'; $('hud').style.display='flex';
+  toast(S.dash? '作戦再開 — AREA 1「都会・夜」' : '作戦開始 — 屋上の補給キャッシュを探せ', 3000);
+}
+$('title').addEventListener('pointerdown', startGame);
+$('btn-continue').addEventListener('click', ()=>{ clearOpen=false; $('clear-wrap').style.display='none'; });
+$('btn-to-title').addEventListener('click', ()=>{ clearOpen=false; $('clear-wrap').style.display='none';
+  started=false; $('hud').style.display='none'; $('title').style.display='flex'; });
+function openMap(){ mapOpen=true; $('map-wrap').style.display='flex'; drawMap(S); }
+function closeMap(){ mapOpen=false; $('map-wrap').style.display='none'; }
+$('btn-map').addEventListener('click', ()=>{ if(started) openMap(); });
+$('btn-map-close').addEventListener('click', closeMap);
+$('btn-reset').addEventListener('click', ()=>{ storageClear(); location.reload(); });
+
+/* ---------------- Input: keyboard ---------------- */
+const keys={}; let jumpPulse=false, dashPulse=false, shootPulse=false, dashPulseDir=0;
+addEventListener('keydown', e=>{
+  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(e.code)) e.preventDefault();
+  if(e.code==='Enter' && !started){ startGame(); return; }
+  if(e.code==='KeyM' || e.code==='Escape'){ if(started){ mapOpen? closeMap() : (!clearOpen && openMap()); } return; }
+  if(!e.repeat){
+    if(e.code==='ArrowUp'||e.code==='KeyW'||e.code==='Space') jumpPulse=true;
+    if(e.code==='ShiftLeft'||e.code==='ShiftRight'||e.code==='KeyX') dashPulse=true;
+  }
+  if(e.code==='KeyZ'||e.code==='KeyJ') shootPulse=true;
+  keys[e.code]=true;
+});
+addEventListener('keyup', e=>{ keys[e.code]=false; });
+
+/* ---------------- Input: touch gestures (spec §7 prototype) ---------------- */
+let touch=null, lastTapT=0, lastTapX=0, lastTapY=0;
+cv.addEventListener('touchstart', e=>{
+  e.preventDefault();
+  const t=e.changedTouches[0];
+  touch={id:t.identifier, x0:t.clientX, y0:t.clientY, x:t.clientX, y:t.clientY, t0:performance.now(), jumped:false, crouching:false};
+},{passive:false});
+cv.addEventListener('touchmove', e=>{
+  e.preventDefault(); if(!touch) return;
+  const t=[...e.changedTouches].find(c=>c.identifier===touch.id); if(!t) return;
+  touch.x=t.clientX; touch.y=t.clientY;
+  const dx=t.clientX-touch.x0, dy=t.clientY-touch.y0;
+  if(!touch.jumped && dy<-48 && Math.abs(dy)>Math.abs(dx)){ jumpPulse=true; touch.jumped=true; }
+  if(dy>48 && Math.abs(dy)>Math.abs(dx)) touch.crouching=true;
+},{passive:false});
+cv.addEventListener('touchend', e=>{
+  e.preventDefault(); if(!touch) return;
+  const t=[...e.changedTouches].find(c=>c.identifier===touch.id); if(!t) return;
+  const dt=performance.now()-touch.t0, dx=t.clientX-touch.x0, dy=t.clientY-touch.y0;
+  const adx=Math.abs(dx), ady=Math.abs(dy);
+  if(dt<230 && adx>52 && adx>ady*1.4){ dashPulse=true; dashPulseDir=Math.sign(dx); }      // flick = dash
+  else if(dt<200 && adx<24 && ady<24){                                                  // tap -> double tap = shoot
+    const now=performance.now();
+    if(now-lastTapT<330 && Math.hypot(t.clientX-lastTapX, t.clientY-lastTapY)<60) shootPulse=true;
+    lastTapT=now; lastTapX=t.clientX; lastTapY=t.clientY;
+  }
+  touch=null;
+},{passive:false});
+
+function buildInput(){
+  const inp={ left:false,right:false,up:false,down:false,
+    jumpPressed:jumpPulse, jumpHeld:false, dashPressed:dashPulse, shootPressed:shootPulse };
+  jumpPulse=false; shootPulse=false;
+  inp.left  = !!(keys.ArrowLeft||keys.KeyA);
+  inp.right = !!(keys.ArrowRight||keys.KeyD);
+  inp.up    = !!(keys.ArrowUp||keys.KeyW);
+  inp.down  = !!(keys.ArrowDown||keys.KeyS);
+  inp.jumpHeld = !!(keys.ArrowUp||keys.KeyW||keys.Space);
+  if(dashPulse){ dashPulse=false; inp.dashPressed=true;
+    if(dashPulseDir!==0){ inp.left=dashPulseDir<0; inp.right=dashPulseDir>0; } dashPulseDir=0; }
+  if(touch){
+    const dt=performance.now()-touch.t0, dx=touch.x-touch.x0;
+    if(dt>170 && Math.abs(dx)>24 && !touch.jumped){ if(dx<0) inp.left=true; else inp.right=true; inp.jumpHeld=true; }
+    if(touch.crouching) inp.down=true;
+    if(touch.jumped) inp.jumpHeld=true;
+  }
+  // dash direction follows facing/input at press time (handled in stepPlayer via inp.left/right snapshot)
+  if(inp.dashPressed && !inp.left && !inp.right && dashPulseDir===0){ /* keep facing */ }
+  return inp;
+}
+
+/* ---------------- Main loop ---------------- */
+let lastT=performance.now();
+function frame(now){
+  requestAnimationFrame(frame);
+  let dt=(now-lastT)/1000; lastT=now;
+  if(dt>0.05) dt=0.05;
+  if(started && !mapOpen && !clearOpen){
+    const inp=buildInput();
+    // dash pulse needs the flick direction even if no hold: temporarily set facing via input
+    stepWorld(S, inp, dt);
+    if(S.justGotDash){ S.justGotDash=false; S.dirty=true; toast('⚡ DASH BOOST 取得！ — Shift／左右フリックでダッシュ', 3400); }
+    if(S.justHealed){ S.justHealed=false; toast('✚ 回復した', 1400); }
+    if(S.justSaved){
+      S.justSaved=false; storageSave(S); S.dirty=false;
+      if(now/1000-lastSaveToast>4){ lastSaveToast=now/1000; toast('✚ SAFE HOUSE — 回復＆セーブ完了', 1800); }
+    }
+    if(S.justRespawned){ S.justRespawned=false; toast('セーフハウスから再開', 1800); }
+    if(S.justCleared){
+      S.justCleared=false; storageSave(S);
+      clearOpen=true;
+      const sec=Math.round(S.t);
+      $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ ダッシュ取得済み';
+      $('clear-wrap').style.display='flex';
+    }
+    if(S.dirty && S.inSafeHouse) storageSave(S);
+    syncHud();
+  }
+  if(started) drawWorld(S, dt);
+  if(mapOpen) drawMap(S);
+}
+requestAnimationFrame(frame);
+} // end IS_BROWSER
+
+/* =====================================================================
+   TEST HARNESS (pure logic; runs in browser via ?test=1 and in Node)
+   ===================================================================== */
+function runTests(){
+  const log=[]; let pass=0, fail=0;
+  const ok=(name,cond,extra)=>{ log.push((cond?'PASS':'FAIL')+'  '+name+(extra?'  ['+extra+']':'')); cond?pass++:fail++; };
+  const DT=1/60;
+  const baseInp=()=>({left:false,right:false,up:false,down:false,jumpPressed:false,jumpHeld:false,dashPressed:false,shootPressed:false});
+
+  // T0: initial state — dash gate locked
+  { const s=createState(); ok('T0 initial dash gate is LOCKED', gateStatus(s,'dash')==='locked' && !s.dash); }
+
+  // T1: without dash, running jump cannot cross the gap (falls into pit / stays west)
+  {
+    const s=createState(); const p=s.player; p.x=2250; p.y=644;
+    let jumped=false;
+    for(let i=0;i<300;i++){
+      const inp=baseInp(); inp.right=true; inp.jumpHeld=true;
+      if(!jumped && p.x>2380){ inp.jumpPressed=true; jumped=true; }
+      stepWorld(s, inp, DT);
+    }
+    const crossed = p.onGround && (p.y+pH(p))<=710 && p.x>2800;
+    ok('T1 no-dash jump does NOT cross gap', !crossed, 'x='+Math.round(p.x)+' feet='+(p.y+pH(p)));
+  }
+  // T2: with dash unlocked, dash+jump crosses the gap onto east street
+  {
+    const s=createState(); s.dash=true; const p=s.player; p.x=2250; p.y=644;
+    let acted=false;
+    for(let i=0;i<300;i++){
+      const inp=baseInp(); inp.right=true; inp.jumpHeld=true;
+      if(!acted && p.x>2360){ inp.dashPressed=true; inp.jumpPressed=true; acted=true; }
+      stepWorld(s, inp, DT);
+    }
+    const crossed = p.onGround && (p.y+pH(p))<=710 && p.x>2820;
+    ok('T2 dash jump crosses gap', crossed, 'x='+Math.round(p.x)+' feet='+(p.y+pH(p)));
+  }
+  // T3: cover — crouch behind car blocks sniper; open street does not
+  {
+    const s=createState(); const p=s.player; const sn=s.enemies.find(e=>e.id==='s1');
+    const er=enemyRect(sn), sx=er.x+13, sy=er.y+24;
+    p.x=3120; p.crouch=true; p.y=700-P_H_CROUCH;
+    ok('T3a crouched behind car = covered', playerCovered(s,sx,sy)===true);
+    p.crouch=false; p.x=2950; p.y=700-P_H;
+    ok('T3b standing in open street = exposed', playerCovered(s,sx,sy)===false);
+  }
+  // T4: killing the gate sniper opens the laser gate; save roundtrip keeps it + dash
+  {
+    const s=createState(); const p=s.player; p.x=3440; p.y=420-P_H; p.face=-1; p.onGround=true;
+    playerShoot(s);
+    const sn=s.enemies.find(e=>e.id==='s1');
+    ok('T4a sniper killed by shot', sn.alive===false);
+    ok('T4b laser gate OPEN after kill', gateStatus(s,'laser')==='open');
+    s.dash=true;
+    const s2=applySave(createState(), JSON.parse(JSON.stringify(serialize(s))));
+    ok('T4c save roundtrip: sniper stays dead', s2.enemies.find(e=>e.id==='s1').alive===false);
+    ok('T4d save roundtrip: dash kept', s2.dash===true);
+  }
+  // T5: dash item is reachable WITHOUT dash (dependency check: roof gaps < max jump distance)
+  {
+    const maxJumpDist = RUN * (2*JUMP/GRAV);
+    const gap1 = 1000-900, gap2 = 1800-1700; // B1->B2, B2->B3 roof gaps
+    ok('T5 roof gaps jumpable without dash', gap1<maxJumpDist && gap2<maxJumpDist, 'maxJump≈'+Math.round(maxJumpDist));
+    const hasLadderToRoof = LADDERS.some(l=> l.y===380 && l.y+l.h>=700);
+    ok('T5b street->roof ladder exists', hasLadderToRoof);
+  }
+  // T6: standing exposed in the sniper zone takes damage (laser warning -> shot)
+  {
+    const s=createState(); const p=s.player; p.x=2950; p.y=700-P_H;
+    for(let i=0;i<170;i++) stepWorld(s, baseInp(), DT);
+    ok('T6 exposed player is shot by sniper (hp<5)', p.hp<5, 'hp='+p.hp);
+  }
+  // T7: full loop — pick up dash item by touching it
+  {
+    const s=createState(); const p=s.player;
+    p.x=DASH_ITEM.x; p.y=400-P_H; p.onGround=true;
+    stepWorld(s, baseInp(), DT);
+    ok('T7 dash item pickup sets dash + opens gate', s.dash===true && gateStatus(s,'dash')==='open');
+  }
+  // T8: ladder climb street -> B1 roof
+  {
+    const s=createState(); const p=s.player; p.x=310; p.y=644;
+    const inp=baseInp(); inp.up=true;
+    for(let i=0;i<260;i++) stepWorld(s, inp, DT);
+    ok('T8 ladder: street -> B1 roof', Math.abs((p.y+pH(p))-380)<4 && p.onGround, 'feet='+(p.y+pH(p)));
+  }
+  // T9: subway hatch round trip (down, then back up to the street)
+  {
+    const s=createState(); const p=s.player; p.x=1496; p.y=644;
+    const dn=baseInp(); dn.down=true;
+    for(let i=0;i<200;i++) stepWorld(s, dn, DT);
+    const downOk=Math.abs((p.y+pH(p))-1010)<4;
+    const up=baseInp(); up.up=true;
+    for(let i=0;i<200;i++) stepWorld(s, up, DT);
+    ok('T9 hatch: street -> subway -> street', downOk && Math.abs((p.y+pH(p))-700)<4 && Math.round(p.x)===1394,
+       'feet='+(p.y+pH(p))+' x='+Math.round(p.x));
+  }
+  // T10: pit escape via the west ladder
+  {
+    const s=createState(); const p=s.player; p.x=2600; p.y=1010-P_H;
+    const lf=baseInp(); lf.left=true;
+    for(let i=0;i<60;i++) stepWorld(s, lf, DT);
+    const up=baseInp(); up.up=true;
+    for(let i=0;i<340;i++) stepWorld(s, up, DT);
+    ok('T10 pit escape via ladder', Math.abs((p.y+pH(p))-700)<4, 'feet='+(p.y+pH(p))+' x='+Math.round(p.x));
+  }
+  // T11: safe house heals; death respawns there keeping dash & dead snipers
+  {
+    const s=createState(); const p=s.player; p.hp=2;
+    for(let i=0;i<30;i++) stepWorld(s, baseInp(), DT);
+    const healed = p.hp===5;
+    s.dash=true; s.enemies.find(e=>e.id==='s1').alive=false;
+    p.x=4300; p.y=644; p.hp=1;
+    for(let i=0;i<600;i++) stepWorld(s, baseInp(), DT);
+    ok('T11 safehouse heal + respawn rules', healed && p.hp===5 && p.x===200 && s.dash===true &&
+       s.enemies.find(e=>e.id==='s1').alive===false, 'hp='+p.hp+' x='+Math.round(p.x));
+  }
+  return {pass, fail, log};
+}
+const __host = (typeof window!=='undefined') ? window : globalThis;
+__host.__RL = { createState, stepWorld, stepPlayer, playerShoot, playerCovered, gateStatus,
+  serialize, applySave, runTests, ENEMY_DEFS, LADDERS, DASH_ITEM };
+if(IS_BROWSER && location.search.includes('test=1')){
+  const r=runTests();
+  const el=document.getElementById('testout');
+  el.style.display='block';
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.1 self-test\n'+
+    'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
+  document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
+  console.log(el.textContent);
+}
+</script>
+</body>
+</html>
