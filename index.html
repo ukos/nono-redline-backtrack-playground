@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.1.1)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.2)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -35,11 +35,30 @@
   #toast { position:absolute; top:64px; left:50%; transform:translateX(-50%); z-index:6;
     background:rgba(8,12,22,.85); border:1px solid #54628a; border-radius:6px; padding:8px 18px;
     font-size:15px; letter-spacing:1px; white-space:nowrap; opacity:0; transition:opacity .25s; pointer-events:none; }
-  #controls-note { position:absolute; left:12px; bottom:10px; z-index:5; font-size:11.5px; line-height:1.7;
+  #controls-note { position:absolute; left:12px; bottom:150px; z-index:5; font-size:11.5px; line-height:1.7;
     color:#aeb9d2; background:rgba(8,12,22,.62); border-radius:6px; padding:7px 10px; pointer-events:none;
     transition:opacity 1s; max-width:92vw; }
-  #touch-hint { position:absolute; right:12px; bottom:10px; z-index:4; font-size:11px; color:#7787a5;
+  #touch-hint { position:absolute; right:12px; bottom:178px; z-index:4; font-size:11px; color:#7787a5;
     text-align:right; line-height:1.7; pointer-events:none; display:none; }
+
+  /* ---------- On-screen pad (stick + action buttons) ---------- */
+  #pad { position:absolute; inset:0; z-index:6; display:none; pointer-events:none; }
+  #stick { position:absolute; left:20px; bottom:20px; width:124px; height:124px; border-radius:50%;
+    background:rgba(8,12,22,.45); border:2px solid rgba(190,205,235,.45);
+    pointer-events:auto; touch-action:none; }
+  #stick-knob { position:absolute; left:50%; top:50%; width:54px; height:54px; margin:-27px 0 0 -27px;
+    border-radius:50%; background:rgba(30,40,66,.72); border:2px solid rgba(210,222,248,.65);
+    pointer-events:none; }
+  #stick.active { border-color:rgba(125,240,200,.75); }
+  #pad-btns { position:absolute; right:20px; bottom:20px; width:224px; height:148px; pointer-events:none; }
+  .pbtn { position:absolute; width:64px; height:64px; border-radius:50%; padding:0;
+    background:rgba(8,12,22,.55); border:2px solid rgba(190,205,235,.5); color:#e6ecf9;
+    font-size:15px; letter-spacing:1px; white-space:nowrap; text-align:center; cursor:pointer;
+    pointer-events:auto; touch-action:none; font-family:inherit; }
+  .pbtn.active { background:rgba(46,125,100,.65); border-color:rgba(125,240,200,.9); }
+  #btn-jump { right:0; bottom:0; }
+  #btn-shoot { right:76px; bottom:62px; }
+  #btn-dash { right:150px; bottom:0; }
 
   /* ---------- Panels (map / clear) ---------- */
   .panel-wrap { position:absolute; inset:0; display:none; align-items:center; justify-content:center;
@@ -94,7 +113,16 @@
   </div>
   <div id="toast"></div>
   <div id="controls-note"></div>
-  <div id="touch-hint">◀ ▶ 長押し：移動<br>↑フリック：ジャンプ／↓：しゃがむ<br>左右フリック：ダッシュ／2回タップ：射撃</div>
+  <div id="touch-hint">左スティック：移動／下：しゃがむ<br>ボタン：跳ぶ・撃つ・走る<br>スワイプ操作（フリック等）も併用可</div>
+
+  <div id="pad">
+    <div id="stick"><div id="stick-knob"></div></div>
+    <div id="pad-btns">
+      <button class="pbtn" id="btn-shoot">撃つ</button>
+      <button class="pbtn" id="btn-dash">走る</button>
+      <button class="pbtn" id="btn-jump">跳ぶ</button>
+    </div>
+  </div>
 
   <div class="panel-wrap" id="map-wrap">
     <div class="panel">
@@ -111,7 +139,7 @@
     <div class="panel">
       <h2>AREA 1 CLEAR — 脱出地点に到達</h2>
       <p id="clear-stats"></p>
-      <p>試作 v0.1 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
+      <p>試作 v0.2 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
       <button class="btn" id="btn-continue">▶ 探索を続ける</button>
       <button class="btn" id="btn-to-title">▶ タイトルへ戻る</button>
     </div>
@@ -120,7 +148,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.1.1</div>
+    <div id="version">prototype v0.2</div>
   </div>
 
   <pre id="testout"></pre>
@@ -129,7 +157,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.1.1
+   REDLINE AGENT — Backtrack Protocol  prototype v0.2
    Single-file Metroidvania slice: Area 1 "都会・夜"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -556,6 +584,27 @@ function storageLoad(){
 function storageClear(){
   try{ if(typeof localStorage!=='undefined') localStorage.removeItem(SAVE_KEY); }catch(e){}
 }
+
+/* ---------------- On-screen pad state -> input merge (pure; shared by
+   the browser pad UI and the Node tests) ----------------
+   pad = { stickX:-1..1, stickY:-1..1, jump:held, jumpEdge:pressed-this-frame,
+           shoot:held, dashEdge:pressed-this-frame }
+   Mirrors the keyboard paths: stick L/R = ArrowLeft/Right, stick down =
+   ArrowDown (crouch), stick up = ArrowUp (ladders), jump button edge+held =
+   ArrowUp/W/Space, dash button edge = Shift/X, shoot held = Z/J auto-repeat
+   (the 0.22s shoot cooldown gates the actual fire rate). */
+function applyPadInput(inp, pad){
+  if(!pad) return inp;
+  if(pad.stickX < -0.35) inp.left = true;
+  if(pad.stickX >  0.35) inp.right = true;
+  if(pad.stickY >  0.40) inp.down = true;
+  if(pad.stickY < -0.40) inp.up = true;
+  if(pad.jump) inp.jumpHeld = true;
+  if(pad.jumpEdge) inp.jumpPressed = true;
+  if(pad.dashEdge) inp.dashPressed = true;
+  if(pad.shoot) inp.shootPressed = true;
+  return inp;
+}
 /* =====================================================================
    BROWSER LAYER (rendering + input + loop) — skipped under Node.
    ===================================================================== */
@@ -923,7 +972,7 @@ function toast(msg, ms){
   clearTimeout(toastTimer); toastTimer=setTimeout(()=>toastEl.style.opacity=0, ms||2400);
 }
 if(hadSave) $('start-prompt').textContent='TAP TO CONTINUE';
-$('controls-note').innerHTML='⌨ ←→ 移動／↑ ジャンプ／↓ しゃがむ・梯子／Shift ダッシュ／Z 射撃／M マップ<br>📱 長押し 移動／↑フリック ジャンプ／左右フリック ダッシュ／2回タップ 射撃';
+$('controls-note').innerHTML='⌨ ←→ 移動／↑ ジャンプ／↓ しゃがむ・梯子／Shift ダッシュ／Z 射撃／M マップ<br>📱 左スティック：移動・しゃがむ／右ボタン：跳ぶ・撃つ・走る（スワイプ操作も可）';
 setTimeout(()=>{ $('controls-note').style.opacity=0; }, 14000);
 if('ontouchstart' in window) $('touch-hint').style.display='block';
 
@@ -934,17 +983,25 @@ function syncHud(){
   if(S.dash){ chip.className='chip ready'; chip.textContent='⚡ DASH — READY'; }
   else { chip.className='chip locked'; chip.textContent='⚡ DASH — LOCKED'; }
 }
+let padShown=null;
+function syncPad(){
+  const show = started && !mapOpen && !clearOpen;
+  if(show===padShown) return; padShown=show;
+  $('pad').style.display = show? 'block':'none';
+  if(!show) resetPad();
+}
 function startGame(){
   if(started) return; started=true;
   $('title').style.display='none'; $('hud').style.display='flex';
+  syncPad();
   toast(S.dash? '作戦再開 — AREA 1「都会・夜」' : '作戦開始 — 屋上の補給キャッシュを探せ', 3000);
 }
 $('title').addEventListener('pointerdown', startGame);
-$('btn-continue').addEventListener('click', ()=>{ clearOpen=false; $('clear-wrap').style.display='none'; });
+$('btn-continue').addEventListener('click', ()=>{ clearOpen=false; $('clear-wrap').style.display='none'; syncPad(); });
 $('btn-to-title').addEventListener('click', ()=>{ clearOpen=false; $('clear-wrap').style.display='none';
-  started=false; $('hud').style.display='none'; $('title').style.display='flex'; });
-function openMap(){ mapOpen=true; $('map-wrap').style.display='flex'; drawMap(S); }
-function closeMap(){ mapOpen=false; $('map-wrap').style.display='none'; }
+  started=false; $('hud').style.display='none'; $('title').style.display='flex'; syncPad(); });
+function openMap(){ mapOpen=true; $('map-wrap').style.display='flex'; drawMap(S); syncPad(); }
+function closeMap(){ mapOpen=false; $('map-wrap').style.display='none'; syncPad(); }
 $('btn-map').addEventListener('click', ()=>{ if(started) openMap(); });
 $('btn-map-close').addEventListener('click', closeMap);
 $('btn-reset').addEventListener('click', ()=>{ storageClear(); location.reload(); });
@@ -993,6 +1050,60 @@ cv.addEventListener('touchend', e=>{
   touch=null;
 },{passive:false});
 
+/* ---------------- Input: on-screen pad (stick + buttons) ----------------
+   Pointer events (mouse + touch), one tracked pointerId per control so the
+   stick and a button work simultaneously. Feeds the same `inp` as keyboard
+   and swipes via applyPadInput() in buildInput(). Pad elements are siblings
+   of the canvas, so touches on them never reach the canvas swipe handlers. */
+const pad={ stickX:0, stickY:0, jump:false, jumpEdge:false, shoot:false, dashEdge:false };
+const stickEl=$('stick'), knobEl=$('stick-knob');
+let stickPid=null;
+function stickMove(e){
+  const r=stickEl.getBoundingClientRect(), rad=r.width/2;
+  let dx=e.clientX-(r.left+rad), dy=e.clientY-(r.top+rad);
+  const len=Math.hypot(dx,dy), max=rad-4;
+  if(len>max){ dx*=max/len; dy*=max/len; }
+  knobEl.style.transform='translate('+dx+'px,'+dy+'px)';
+  pad.stickX=dx/rad; pad.stickY=dy/rad;
+}
+function stickReset(){
+  stickPid=null; pad.stickX=0; pad.stickY=0;
+  knobEl.style.transform=''; stickEl.classList.remove('active');
+}
+stickEl.addEventListener('pointerdown', e=>{
+  e.preventDefault(); if(stickPid!==null) return;
+  stickPid=e.pointerId;
+  try{ stickEl.setPointerCapture(e.pointerId); }catch(err){}
+  stickEl.classList.add('active'); stickMove(e);
+});
+stickEl.addEventListener('pointermove', e=>{ if(e.pointerId===stickPid) stickMove(e); });
+stickEl.addEventListener('pointerup',     e=>{ if(e.pointerId===stickPid) stickReset(); });
+stickEl.addEventListener('pointercancel', e=>{ if(e.pointerId===stickPid) stickReset(); });
+
+function bindPadButton(id, down, up){
+  const el=$(id); const pids=new Set();
+  el.addEventListener('pointerdown', e=>{
+    e.preventDefault(); pids.add(e.pointerId);
+    try{ el.setPointerCapture(e.pointerId); }catch(err){}
+    el.classList.add('active'); if(pids.size===1) down();
+  });
+  const end=e=>{
+    if(!pids.delete(e.pointerId)) return;
+    if(pids.size===0){ el.classList.remove('active'); if(up) up(); }
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('contextmenu', e=>e.preventDefault());
+  return ()=>{ pids.clear(); el.classList.remove('active'); if(up) up(); };
+}
+const resetJumpBtn = bindPadButton('btn-jump', ()=>{ pad.jump=true; pad.jumpEdge=true; }, ()=>{ pad.jump=false; });
+const resetShootBtn= bindPadButton('btn-shoot',()=>{ pad.shoot=true; }, ()=>{ pad.shoot=false; });
+bindPadButton('btn-dash', ()=>{ pad.dashEdge=true; }, null);
+function resetPad(){
+  stickReset(); resetJumpBtn(); resetShootBtn();
+  pad.jumpEdge=false; pad.dashEdge=false;
+}
+
 function buildInput(){
   const inp={ left:false,right:false,up:false,down:false,
     jumpPressed:jumpPulse, jumpHeld:false, dashPressed:dashPulse, shootPressed:shootPulse };
@@ -1010,6 +1121,8 @@ function buildInput(){
     if(touch.crouching) inp.down=true;
     if(touch.jumped) inp.jumpHeld=true;
   }
+  applyPadInput(inp, pad);
+  pad.jumpEdge=false; pad.dashEdge=false;
   // dash direction follows facing/input at press time (handled in stepPlayer via inp.left/right snapshot)
   if(inp.dashPressed && !inp.left && !inp.right && dashPulseDir===0){ /* keep facing */ }
   return inp;
@@ -1034,7 +1147,7 @@ function frame(now){
     if(S.justRespawned){ S.justRespawned=false; toast('セーフハウスから再開', 1800); }
     if(S.justCleared){
       S.justCleared=false; storageSave(S);
-      clearOpen=true;
+      clearOpen=true; syncPad();
       const sec=Math.round(S.t);
       $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ ダッシュ取得済み';
       $('clear-wrap').style.display='flex';
@@ -1164,16 +1277,55 @@ function runTests(){
     ok('T11 safehouse heal + respawn rules', healed && p.hp===5 && p.x===200 && s.dash===true &&
        s.enemies.find(e=>e.id==='s1').alive===false, 'hp='+p.hp+' x='+Math.round(p.x));
   }
+  // T12: on-screen pad wiring — applyPadInput is the exact merge buildInput()
+  // applies to the pad state, so these flags are what the buttons produce.
+  {
+    const padInp=(pad)=>applyPadInput(baseInp(), Object.assign(
+      {stickX:0, stickY:0, jump:false, jumpEdge:false, shoot:false, dashEdge:false}, pad));
+    const n=padInp({});
+    ok('T12a pad neutral = no input', !n.left && !n.right && !n.up && !n.down &&
+       !n.jumpPressed && !n.jumpHeld && !n.dashPressed && !n.shootPressed);
+    const r=padInp({stickX:0.9}), l=padInp({stickX:-0.9});
+    ok('T12b stick L/R = move (same flags as ArrowLeft/Right)', r.right && !r.left && l.left && !l.right);
+    const d=padInp({stickY:0.9}), u=padInp({stickY:-0.9});
+    ok('T12c stick down = crouch flag, stick up = up flag', d.down && !d.up && u.up && !u.down);
+    const b=padInp({jump:true, jumpEdge:true, dashEdge:true, shoot:true});
+    ok('T12d buttons: 跳ぶ edge+held / 走る edge / 撃つ held',
+       b.jumpPressed && b.jumpHeld && b.dashPressed && b.shootPressed);
+    const b2=padInp({jump:true});
+    ok('T12e jump held without edge = jumpHeld only (no re-trigger)',
+       b2.jumpHeld && !b2.jumpPressed && !b2.dashPressed && !b2.shootPressed);
+  }
+  // T12f: pad-driven play — stick right moves, stick down crouches, jump button jumps
+  {
+    const s=createState(); const p=s.player;
+    const pad={stickX:0, stickY:0, jump:false, jumpEdge:false, shoot:false, dashEdge:false};
+    const drive=(frames)=>{ for(let i=0;i<frames;i++){
+      const inp=applyPadInput(baseInp(), pad);
+      pad.jumpEdge=false; pad.dashEdge=false;   // buildInput consumes edges per frame
+      stepWorld(s, inp, DT); } };
+    const x0=p.x;
+    pad.stickX=0.9; drive(45);
+    const moved = p.x > x0+40;
+    pad.stickX=0; pad.stickY=0.9; drive(6);
+    const crouched = p.crouch===true;
+    pad.stickY=0; drive(6);
+    pad.jump=true; pad.jumpEdge=true; drive(3);
+    const jumped = !p.onGround && p.vy<0;
+    ok('T12f pad drives play: stick moves / stick-down crouches / jump button jumps',
+       moved && crouched && jumped,
+       'dx='+Math.round(p.x-x0)+' crouch='+crouched+' vy='+Math.round(p.vy));
+  }
   return {pass, fail, log};
 }
 const __host = (typeof window!=='undefined') ? window : globalThis;
 __host.__RL = { createState, stepWorld, stepPlayer, playerShoot, playerCovered, gateStatus,
-  serialize, applySave, runTests, ENEMY_DEFS, LADDERS, DASH_ITEM };
+  serialize, applySave, runTests, applyPadInput, ENEMY_DEFS, LADDERS, DASH_ITEM };
 if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.1.1 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.2 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
