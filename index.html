@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.1)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -149,7 +149,7 @@
     <div class="panel">
       <h2>AREA 1 CLEAR — 脱出地点に到達</h2>
       <p id="clear-stats"></p>
-      <p>試作 v0.3 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
+      <p>試作 v0.3.1 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
       <button class="btn" id="btn-continue">▶ 探索を続ける</button>
       <button class="btn" id="btn-to-title">▶ タイトルへ戻る</button>
     </div>
@@ -158,7 +158,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.3</div>
+    <div id="version">prototype v0.3.1</div>
   </div>
 
   <pre id="testout"></pre>
@@ -173,7 +173,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.3
+   REDLINE AGENT — Backtrack Protocol  prototype v0.3.1
    Single-file Metroidvania slice: Area 1 "都会・夜"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -220,9 +220,9 @@ const LADDERS = [
 ];
 // Cars: cover + standable solids {x,y,w,h,color}
 const CARS = [
-  {x:660,  y:648, w:118, h:52, c:'#5a6f8f'}, {x:1230, y:648, w:104, h:52, c:'#7a4a4a'},
-  {x:3030, y:648, w:118, h:52, c:'#4f6152'}, {x:3180, y:648, w:118, h:52, c:'#6b5a7a'},
-  {x:3820, y:648, w:104, h:52, c:'#546a86'}, {x:4520, y:648, w:118, h:52, c:'#77684a'},
+  {x:640,  y:616, w:230, h:84, c:'#5a6f8f'}, {x:1220, y:616, w:230, h:84, c:'#7a4a4a'},
+  {x:2960, y:616, w:230, h:84, c:'#4f6152'}, {x:3220, y:616, w:230, h:84, c:'#6b5a7a'},
+  {x:3730, y:616, w:230, h:84, c:'#546a86'}, {x:4500, y:616, w:230, h:84, c:'#77684a'},
 ];
 // Cover props on roofs (AC units) — block shots geometrically
 const PROPS = [
@@ -689,6 +689,18 @@ loadArt('agent','assets/agent.png');
 loadArt('sniper','assets/sniper.png');
 loadArt('car','assets/car.png');
 loadArt('pod','assets/pod.png');
+loadArt('facade','assets/facade.jpg');
+// Rei walk/run animation frames, cut from generated video (v0.3.1). Each set
+// shares one canvas size; if ANY frame of a set fails, that set is not used
+// and drawRei falls back to the standing rei.png for it.
+for(let i=0;i<8;i++){
+  loadArt('rei-walk-'+i, 'assets/rei-walk-'+i+'.png');
+  loadArt('rei-run-'+i,  'assets/rei-run-'+i+'.png');
+}
+function artSetOk(prefix){
+  for(let i=0;i<8;i++){ const r=IMG[prefix+i]; if(!r || !r.ok) return false; }
+  return true;
+}
 /* Draw rec.img standing on (cx, feet) at height h. anchorFrac = fraction of the
    image width that sits on cx (art is not always centered in its frame).
    flip mirrors horizontally around cx. */
@@ -720,16 +732,29 @@ function drawRain(dt){
 function drawRei(p){
   const feet=p.y+(p.crouch?P_H_CROUCH:P_H), cx=p.x+P_W/2;
   if(IMG.rei.ok){
-    // realized sprite: ~2x hitbox height, feet on the hitbox bottom. The art
-    // faces right; its stance sits at x-frac 0.18 of the frame (rifle reaches
-    // the right edge), so anchor there instead of the frame center.
-    const H=P_H*2, W=H*IMG.rei.img.naturalWidth/IMG.rei.img.naturalHeight;
+    // realized sprite: ~2x hitbox height, feet on the hitbox bottom. Pose =
+    // standing rei.png, or video-cut walk/run frames (v0.3.1): dash -> run set,
+    // ground movement -> walk set. A set is used only if all 8 frames loaded.
+    // Frame index from walkT (advances ∝ ground speed, so feet stay synced):
+    // walkT rate is |vx|*0.045/s -> at walk speed 272 that is ~12.2/s, so
+    // *0.75 gives ~9 fps (8-frame cycle ~0.87s / ~237px); during the 0.16s
+    // dash burst (vx 780) it advances ~4 frames, a fast sprint flicker.
+    const H=P_H*2;
+    let rec=IMG.rei, anchor=0.18, anim=false;
+    const aidx=Math.floor(p.walkT*0.75)%8;
+    if(p.dashT>0 && artSetOk('rei-run-')){
+      rec=IMG['rei-run-'+aidx]; anchor=0.734; anim=true;   // run canvas feet anchor
+    } else if(Math.abs(p.vx)>20 && p.onGround && !p.climb && !p.crouch && artSetOk('rei-walk-')){
+      rec=IMG['rei-walk-'+aidx]; anchor=0.574; anim=true;  // walk canvas feet anchor
+    }
+    const W=H*rec.img.naturalWidth/rec.img.naturalHeight;
     ctx.save(); ctx.translate(cx, feet); ctx.scale(p.face,1);
     if(p.invulnT>0 && Math.floor(p.invulnT*14)%2===0) ctx.globalAlpha=0.35;
-    if(p.crouch) ctx.scale(1,0.78);
-    if(p.dashT>0) ctx.rotate(0.07);
-    ctx.drawImage(IMG.rei.img, -0.18*W, -H, W, H);
-    if(p.muzzleT>0){ // flash at the rifle tip (x-frac 0.997, y-frac 0.174 of the art)
+    if(!anim && p.crouch) ctx.scale(1,0.78);
+    if(!anim && p.dashT>0) ctx.rotate(0.07); // run art already leans; no tilt on anim frames
+    ctx.drawImage(rec.img, -anchor*W, -H, W, H);
+    if(!anim && p.muzzleT>0){ // flash at the standing art's rifle tip (x-frac 0.997, y-frac 0.174);
+      // skipped on anim frames (tip sits elsewhere per pose) — the shot tracer still shows.
       ctx.fillStyle='rgba(255,210,120,0.95)';
       ctx.beginPath(); ctx.arc(0.82*W, -0.83*H, 6, 0, 7); ctx.fill();
     }
@@ -891,15 +916,27 @@ function drawWorld(s, dt){
 
   // building facades
   for(const f of FACADES){
-    const g=ctx.createLinearGradient(0,f.roof,0,700);
-    g.addColorStop(0,'#141d31'); g.addColorStop(1,'#0c1220');
-    ctx.fillStyle=g; ctx.fillRect(f.x, f.roof, f.w, 700-f.roof);
-    const rnd=srand(f.x);
-    ctx.fillStyle='#ffca7a';
-    for(let wy=f.roof+22; wy<672; wy+=30) for(let wx=f.x+16; wx<f.x+f.w-16; wx+=34){
-      if(rnd()<0.30){ ctx.globalAlpha=0.25+rnd()*0.55; ctx.fillRect(wx,wy,13,16); }
+    if(IMG.facade.ok){
+      // realized wall texture (v0.3.1): clipped to the facade rect, stretched
+      // to fill (generic wall, stretching is fine), darkened to sit in the
+      // scene grade; the roof slab below stays code-drawn so the playable
+      // roof edge reads clearly.
+      ctx.save();
+      ctx.beginPath(); ctx.rect(f.x, f.roof, f.w, 700-f.roof); ctx.clip();
+      ctx.drawImage(IMG.facade.img, f.x, f.roof, f.w, 700-f.roof);
+      ctx.fillStyle='rgba(5,9,18,0.22)'; ctx.fillRect(f.x, f.roof, f.w, 700-f.roof);
+      ctx.restore();
+    } else {
+      const g=ctx.createLinearGradient(0,f.roof,0,700);
+      g.addColorStop(0,'#141d31'); g.addColorStop(1,'#0c1220');
+      ctx.fillStyle=g; ctx.fillRect(f.x, f.roof, f.w, 700-f.roof);
+      const rnd=srand(f.x);
+      ctx.fillStyle='#ffca7a';
+      for(let wy=f.roof+22; wy<672; wy+=30) for(let wx=f.x+16; wx<f.x+f.w-16; wx+=34){
+        if(rnd()<0.30){ ctx.globalAlpha=0.25+rnd()*0.55; ctx.fillRect(wx,wy,13,16); }
+      }
+      ctx.globalAlpha=1;
     }
-    ctx.globalAlpha=1;
     // roof slab + parapet
     ctx.fillStyle='#2a3a5c'; ctx.fillRect(f.x-4, f.roof, f.w+8, 26);
     ctx.fillStyle='#48639c'; ctx.fillRect(f.x-4, f.roof, f.w+8, 4);
@@ -954,21 +991,20 @@ function drawWorld(s, dt){
     const c=CARS[ci];
     ctx.fillStyle='rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(c.x+c.w/2, 702, c.w/2, 5, 0, 0, 7); ctx.fill();
     if(IMG.car.ok){
-      // realized sprite: matched to the car rect's width, aspect preserved,
-      // bottom on the rect's bottom; every other car flipped for variety.
-      const w=c.w, h=w*IMG.car.img.naturalHeight/IMG.car.img.naturalWidth;
+      // realized sprite: drawn to fill the car rect exactly (visual == collision,
+      // v0.3.1 enlarged cars); every other car flipped for variety.
       ctx.save(); ctx.translate(c.x+c.w/2, c.y+c.h); if(ci%2===1) ctx.scale(-1,1);
-      ctx.drawImage(IMG.car.img, -w/2, -h, w, h);
+      ctx.drawImage(IMG.car.img, -c.w/2, -c.h, c.w, c.h);
       ctx.restore();
       continue;
     }
     ctx.fillStyle=c.c;
-    roundRect(c.x, c.y+12, c.w, 30, 7); ctx.fill();
-    roundRect(c.x+16, c.y, c.w-38, 18, 6); ctx.fill();
-    ctx.fillStyle='rgba(190,220,255,0.5)'; ctx.fillRect(c.x+22, c.y+4, c.w*0.24, 11); ctx.fillRect(c.x+c.w*0.55, c.y+4, c.w*0.2, 11);
-    ctx.fillStyle='#0b0d12'; ctx.beginPath(); ctx.arc(c.x+22, c.y+42, 9, 0, 7); ctx.arc(c.x+c.w-22, c.y+42, 9, 0, 7); ctx.fill();
-    ctx.fillStyle='#5b6579'; ctx.beginPath(); ctx.arc(c.x+22, c.y+42, 4, 0, 7); ctx.arc(c.x+c.w-22, c.y+42, 4, 0, 7); ctx.fill();
-    ctx.fillStyle='rgba(255,220,130,0.9)'; ctx.fillRect(c.x+c.w-5, c.y+22, 4, 6);
+    roundRect(c.x, c.y+c.h-42, c.w, 42, 7); ctx.fill();          // body (lower half of the rect)
+    roundRect(c.x+16, c.y, c.w-38, 26, 6); ctx.fill();           // cabin
+    ctx.fillStyle='rgba(190,220,255,0.5)'; ctx.fillRect(c.x+22, c.y+5, c.w*0.24, 14); ctx.fillRect(c.x+c.w*0.55, c.y+5, c.w*0.2, 14);
+    ctx.fillStyle='#0b0d12'; ctx.beginPath(); ctx.arc(c.x+26, c.y+c.h-2, 11, 0, 7); ctx.arc(c.x+c.w-26, c.y+c.h-2, 11, 0, 7); ctx.fill();
+    ctx.fillStyle='#5b6579'; ctx.beginPath(); ctx.arc(c.x+26, c.y+c.h-2, 5, 0, 7); ctx.arc(c.x+c.w-26, c.y+c.h-2, 5, 0, 7); ctx.fill();
+    ctx.fillStyle='rgba(255,220,130,0.9)'; ctx.fillRect(c.x+c.w-5, c.y+c.h-32, 4, 7);
   }
   // safe house
   ctx.fillStyle='#12241c'; ctx.fillRect(SAFEHOUSE.x, SAFEHOUSE.y, SAFEHOUSE.w, SAFEHOUSE.h);
@@ -1334,7 +1370,9 @@ function runTests(){
     const er=enemyRect(sn), sx=er.x+13, sy=er.y+24;
     p.x=3120; p.crouch=true; p.y=700-P_H_CROUCH;
     ok('T3a crouched behind car = covered', playerCovered(s,sx,sy)===true);
-    p.crouch=false; p.x=2950; p.y=700-P_H;
+    // v0.3.1: x=2950 now overlaps the enlarged car (2960..3190); the open
+    // street west of it (street resumes at 2760) is the exposed spot.
+    p.crouch=false; p.x=2830; p.y=700-P_H;
     ok('T3b standing in open street = exposed', playerCovered(s,sx,sy)===false);
   }
   // T4: killing the gate sniper opens the laser gate; save roundtrip keeps it + dash
@@ -1357,9 +1395,13 @@ function runTests(){
     const hasLadderToRoof = LADDERS.some(l=> l.y===380 && l.y+l.h>=700);
     ok('T5b street->roof ladder exists', hasLadderToRoof);
   }
-  // T6: standing exposed in the sniper zone takes damage (laser warning -> shot)
+  // T6: standing exposed in a sniper zone takes damage (laser warning -> shot)
+  // v0.3.1: the enlarged cars (2960..3190 + 3220..3450, h=84) now cover EVERY
+  // street-level spot in s1's zone (verified by scanning playerCovered across
+  // the zone), so the exposure check uses s2's rooftop zone instead (B3 roof,
+  // same mechanic). The old street spot x=2950 also overlapped the wider car.
   {
-    const s=createState(); const p=s.player; p.x=2950; p.y=700-P_H;
+    const s=createState(); const p=s.player; p.x=1900; p.y=400-P_H;
     for(let i=0;i<170;i++) stepWorld(s, baseInp(), DT);
     ok('T6 exposed player is shot by sniper (hp<5)', p.hp<5, 'hp='+p.hp);
   }
@@ -1385,7 +1427,10 @@ function runTests(){
     const downOk=Math.abs((p.y+pH(p))-1010)<4;
     const up=baseInp(); up.up=true;
     for(let i=0;i<200;i++) stepWorld(s, up, DT);
-    ok('T9 hatch: street -> subway -> street', downOk && Math.abs((p.y+pH(p))-700)<4 && Math.round(p.x)===1394,
+    // v0.3.1: the hatch exit (x=1394) now has the enlarged car (1220..1450,
+    // top=616) parked over it, so the player surfaces ONTO the car roof
+    // (feet=616) instead of the street (700). Round trip itself unchanged.
+    ok('T9 hatch: street -> subway -> street', downOk && Math.abs((p.y+pH(p))-616)<4 && Math.round(p.x)===1394,
        'feet='+(p.y+pH(p))+' x='+Math.round(p.x));
   }
   // T10: pit escape via the west ladder
@@ -1456,7 +1501,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.1 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
