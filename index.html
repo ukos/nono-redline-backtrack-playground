@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.2.3)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.2.4)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -56,8 +56,7 @@
     font-size:15px; letter-spacing:1px; white-space:nowrap; text-align:center; cursor:pointer;
     pointer-events:auto; touch-action:none; font-family:inherit; }
   .pbtn.active { background:rgba(46,125,100,.65); border-color:rgba(125,240,200,.9); }
-  .pbtn.locked { background:rgba(20,22,28,.6); border-color:rgba(120,128,145,.4); color:#79828f; }
-  .pbtn .lk { display:block; font-size:8px; letter-spacing:1.5px; color:#79828f; margin-top:1px; }
+
   #btn-jump { right:0; bottom:0; }
   #btn-shoot { right:0; bottom:76px; }
   #btn-dash { right:72px; bottom:0; }
@@ -131,7 +130,7 @@
     <div id="stick"><div id="stick-knob"></div></div>
     <div id="pad-btns">
       <button class="pbtn" id="btn-shoot">撃つ</button>
-      <button class="pbtn" id="btn-dash">走る</button>
+      <button class="pbtn" id="btn-dash" style="display:none">走る</button>
       <button class="pbtn" id="btn-jump">跳ぶ</button>
     </div>
   </div>
@@ -151,7 +150,7 @@
     <div class="panel">
       <h2>AREA 1 CLEAR — 脱出地点に到達</h2>
       <p id="clear-stats"></p>
-      <p>試作 v0.2.3 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
+      <p>試作 v0.2.4 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
       <button class="btn" id="btn-continue">▶ 探索を続ける</button>
       <button class="btn" id="btn-to-title">▶ タイトルへ戻る</button>
     </div>
@@ -160,7 +159,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.2.3</div>
+    <div id="version">prototype v0.2.4</div>
   </div>
 
   <pre id="testout"></pre>
@@ -175,7 +174,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.2.3
+   REDLINE AGENT — Backtrack Protocol  prototype v0.2.4
    Single-file Metroidvania slice: Area 1 "都会・夜"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -998,11 +997,10 @@ function syncHud(){
   let hp=''; for(let i=0;i<S.player.maxHp;i++) hp+= i<S.player.hp? '♥' : '<span class="off">♥</span>';
   $('hp').innerHTML=hp;
   const chip=$('chip-dash');
-  const dbtn=$('btn-dash');
-  if(S.dash){ chip.className='chip ready'; chip.textContent='⚡ DASH — READY';
-    dbtn.classList.remove('locked'); dbtn.innerHTML='走る'; }
-  else { chip.className='chip locked'; chip.textContent='⚡ DASH — LOCKED';
-    dbtn.classList.add('locked'); dbtn.innerHTML='走る<span class="lk">LOCKED</span>'; }
+  // Ability buttons are shown only once the ability is acquired (more buttons arrive with later abilities)
+  $('btn-dash').style.display = S.dash? 'block':'none';
+  if(S.dash){ chip.className='chip ready'; chip.textContent='⚡ DASH — READY'; }
+  else { chip.className='chip locked'; chip.textContent='⚡ DASH — LOCKED'; }
 }
 let padShown=null;
 function syncPad(){
@@ -1353,7 +1351,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.2.3 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.2.4 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
