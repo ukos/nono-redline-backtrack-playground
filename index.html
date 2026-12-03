@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.4)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.5)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -141,7 +141,7 @@
     <div class="panel">
       <h2>AREA 1 CLEAR — 脱出地点に到達</h2>
       <p id="clear-stats"></p>
-      <p>試作 v0.3.4 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
+      <p>試作 v0.3.5 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
       <button class="btn" id="btn-continue">▶ 探索を続ける</button>
       <button class="btn" id="btn-to-title">▶ タイトルへ戻る</button>
     </div>
@@ -150,7 +150,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.3.4</div>
+    <div id="version">prototype v0.3.5</div>
   </div>
 
   <pre id="testout"></pre>
@@ -165,7 +165,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.3.4
+   REDLINE AGENT — Backtrack Protocol  prototype v0.3.5
    Single-file Metroidvania slice: Area 1 "都会・夜"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -246,7 +246,9 @@ const PICKUPS = [
 ];
 
 /* ---------------- Physics constants ---------------- */
-const GRAV=1600, RUN=272, JUMP=645, DASH_SPEED=780, DASH_TIME=0.16, DASH_CD=0.55;
+const GRAV=1600, RUN=272, JUMP=580, DASH_SPEED=780, DASH_TIME=0.16, DASH_CD=0.55;
+// Game-feel assists (v0.3.5, Metroid-style §10): coyote time / jump buffer.
+const COYOTE_T=0.10, JUMPBUF_T=0.12;
 const P_W=26, P_H=56, P_H_CROUCH=36;
 
 /* ---------------- State ---------------- */
@@ -255,7 +257,8 @@ function createState(){
     t:0, startedAt:0,
     player:{ x:200, y:644, vx:0, vy:0, face:1, onGround:false, crouch:false,
              climb:false, dashT:0, dashCd:0, dashDir:1, hp:5, maxHp:5,
-             invulnT:0, shootCd:0, dropT:0, walkT:0, climbT:0, muzzleT:0, landT:0, dead:false },
+             invulnT:0, shootCd:0, dropT:0, walkT:0, climbT:0, muzzleT:0, landT:0, dead:false,
+             coyote:0, jumpBuf:0, jumpCut:false },
     dash:false, cleared:false, kills:0,
     enemies: ENEMY_DEFS.map(d=>({ ...d, hp:1, alive:true, dir:-1, aimT:0, fireT:0, warnT:0, walkT:0,
                                   moving:true, dead:false, deathT:0, deathPattern:null })),
@@ -328,6 +331,13 @@ function stepPlayer(s, inp, dt){
   p.shootCd=Math.max(0,p.shootCd-dt); p.dashCd=Math.max(0,p.dashCd-dt);
   p.invulnT=Math.max(0,p.invulnT-dt); p.dropT=Math.max(0,p.dropT-dt);
   p.muzzleT=Math.max(0,p.muzzleT-dt);
+  // Input assists (v0.3.5): a jump press is buffered for JUMPBUF_T seconds;
+  // coyote time refreshes while grounded (p.onGround here is last step's
+  // result) and decays in the air. All input sources (keyboard / swipe /
+  // pad) feed the same inp.jumpPressed edge, so the buffer covers them all.
+  if(inp.jumpPressed) p.jumpBuf=JUMPBUF_T; else p.jumpBuf=Math.max(0,p.jumpBuf-dt);
+  if(p.onGround){ p.coyote=COYOTE_T; p.jumpCut=false; }
+  else p.coyote=Math.max(0,p.coyote-dt);
   const feetBefore = p.y + (p.crouch?P_H_CROUCH:P_H);
 
   // crouch state (ground only)
@@ -352,7 +362,7 @@ function stepPlayer(s, inp, dt){
     if(ALL_SOLIDS.some(r=>rectsOverlap(below,r))) p.climb=false;
   }
   if(p.climb){
-    if(inp.jumpPressed){ p.climb=false; p.vy=-JUMP*0.7; }
+    if(inp.jumpPressed){ p.climb=false; p.vy=-JUMP*0.7; p.jumpBuf=0; p.jumpCut=false; }
     else {
       const sp=(inp.down?170:0)-(inp.up?170:0);
       p.vy=sp; p.vx=0;
@@ -377,16 +387,20 @@ function stepPlayer(s, inp, dt){
     if(inp.right) target+=RUN;
   }
   if(inp.left) p.face=-1; else if(inp.right) p.face=1;
-  const accel = p.onGround?2600:1800;
+  const accel = p.onGround?2600:2000;
   if(p.dashT>0){
     p.dashT-=dt; p.vx=p.dashDir*DASH_SPEED;
+  } else if(Math.abs(p.vx)>RUN && (target===0 || Math.sign(target)===Math.sign(p.vx))){
+    // Dash momentum is never clamped (v0.3.5): only the excess over RUN
+    // bleeds off, at 300 px/s^2, until normal control takes over.
+    const d=300*dt;
+    p.vx -= Math.sign(p.vx)*Math.min(Math.abs(p.vx)-RUN, d);
   } else if(target!==0){
     p.vx += Math.sign(target-p.vx)*Math.min(Math.abs(target-p.vx), accel*dt);
   } else if(p.onGround){
     const f=3000*dt; p.vx = Math.abs(p.vx)<=f?0:p.vx-Math.sign(p.vx)*f;
   } else {
-    p.vx *= Math.pow(0.12, dt); // slight air drag when no input... keep momentum mostly
-    if(Math.abs(p.vx)<4) p.vx=0;
+    const f=200*dt; p.vx = Math.abs(p.vx)<=f?0:p.vx-Math.sign(p.vx)*f; // gentle air decay, no input
   }
   if(inp.dashPressed && s.dash && p.dashCd<=0 && p.dashT<=0){
     p.dashT=DASH_TIME; p.dashCd=DASH_CD;
@@ -394,19 +408,29 @@ function stepPlayer(s, inp, dt){
     p.vx=p.dashDir*DASH_SPEED;
   }
   // gravity (air-dash hover: no gravity during dash; upward velocity is kept, falling is halted)
+  // v0.3.5 variable gravity (Metroid-style jump arc): light at the apex so
+  // the top of the arc floats, heavier on the way down for a snappy fall.
   if(p.dashT>0 && !p.onGround){ if(p.vy>0) p.vy=0; }
-  else p.vy += GRAV*dt;
+  else {
+    const av=Math.abs(p.vy);
+    const gs = av<=110 ? 0.50 : (p.vy<0 ? 0.82 : 1.38);
+    p.vy += GRAV*gs*dt;
+  }
   if(p.vy>980) p.vy=980;
-  // jump (down+jump on a one-way platform = drop through instead)
+  // jump: fires from the input buffer while grounded or in coyote time
+  // (down+jump on a one-way platform = drop through instead). vx is left
+  // untouched, so jumping out of a dash keeps the dash momentum.
   const onOneWay = p.onGround && PLATFORMS.some(pl=> Math.abs((p.y+(p.crouch?P_H_CROUCH:P_H))-pl.y)<2 && p.x+P_W>pl.x && p.x<pl.x+pl.w)
                    && !ALL_SOLIDS.some(sol=> Math.abs((p.y+(p.crouch?P_H_CROUCH:P_H))-sol.y)<2 && p.x+P_W>sol.x && p.x<sol.x+sol.w);
-  if(inp.jumpPressed && p.onGround){
-    if(inp.down && onOneWay){ p.dropT=0.25; p.onGround=false; p.y+=2; }
-    else { p.vy=-JUMP; p.onGround=false; }
+  if(p.jumpBuf>0 && (p.onGround || p.coyote>0)){
+    if(inp.down && onOneWay){ p.dropT=0.25; p.onGround=false; p.y+=2; p.jumpBuf=0; }
+    else { p.vy=-JUMP; p.onGround=false; p.coyote=0; p.jumpBuf=0; p.jumpCut=false; }
   }
-  if(!inp.jumpHeld && p.vy<-250) p.vy=-250; // variable jump height (cut once per frame is fine at fixed dt)
+  // jump cut: releasing jump while rising fast halves the upward velocity,
+  // once per jump (variable jump height)
+  if(!inp.jumpHeld && !p.jumpCut && p.vy<-200){ p.vy*=0.5; p.jumpCut=true; }
 
-  // integrate X. Step-up (v0.3.4): cars (84px) and roof props (44px) are
+  // integrate X. Step-up: cars (84px) and roof props (44px) are
   // solids, so plain ground walking bumped to a dead stop against them.
   // When grounded (p.onGround still holds last step's grounded state here —
   // the jump / drop-through branches above clear it, and the climb path
@@ -665,7 +689,7 @@ function storageClear(){
    ArrowDown (crouch), stick up = ArrowUp (ladders), jump button edge+held =
    ArrowUp/W/Space, dash button edge = Shift/X, shoot held = Z/J auto-repeat
    (the 0.22s shoot cooldown gates the actual fire rate).
-   v0.3.4: the stick is dominant-axis gated — horizontal flags only when
+   The stick is dominant-axis gated — horizontal flags only when
    |stickX| >= |stickY|, vertical flags only when |stickY| > |stickX| — so
    walking past a ladder/hatch with a slightly tilted stick no longer
    climbs or drops by accident. The keyboard path is not gated. */
@@ -749,11 +773,12 @@ loadArt('crate','assets/crate.png');
 // Rei walk/run animation frames, cut from generated video. Each set
 // shares one canvas size; if ANY frame of a set fails, that set is not used
 // and drawRei falls back to the standing rei.png for it.
-// v0.3.4: the walk set grew to 18 frames (denser in-betweens, same cycle
-// duration); the run set stays 8.
-for(let i=0;i<18;i++) loadArt('rei-walk-'+i, 'assets/rei-walk-'+i+'.png');
+// v0.3.5: the walk/run/climb art was re-cut with a forward-leaning posture
+// and ~8-head proportions; the walk set is now 16 frames, the run set
+// stays 8.
+for(let i=0;i<16;i++) loadArt('rei-walk-'+i, 'assets/rei-walk-'+i+'.png');
 for(let i=0;i<8;i++) loadArt('rei-run-'+i,  'assets/rei-run-'+i+'.png');
-// Poses / enemy sets (v0.3.4 measured meta; jump = rising pose, fall =
+// Poses / enemy sets (measured meta; jump = rising pose, fall =
 // descending pose, climb = back view)
 loadArt('rei-crouch','assets/rei-crouch.png');
 loadArt('rei-jump','assets/rei-jump.png');
@@ -803,29 +828,31 @@ function drawRei(p){
     // realized sprite: ~2x hitbox height, feet on the hitbox bottom. Pose =
     // standing rei.png, or video-cut walk/run frames: dash -> run set,
     // ground movement -> walk set. A set is used only if ALL its frames
-    // loaded (run 8, walk 18 since v0.3.4).
+    // loaded (run 8, walk 16).
     // Frame index from walkT (advances ∝ ground speed, so feet stay synced):
     // walkT rate is |vx|*0.045/s -> at walk speed 272 that is ~12.2/s, so
-    // *0.75 gives ~9 fps (8-frame run cycle ~0.87s / ~237px) and *1.6875
-    // gives ~20.6 fps over the 18-frame walk set (same ~0.87s cycle);
+    // *0.75 gives ~9 fps (8-frame run cycle ~0.87s / ~237px) and *1.5
+    // gives the same ~0.87s cycle over the 16-frame walk set (same walkT
+    // span per cycle as the previous set);
     // during the 0.16s dash burst (vx 780) it advances ~4 frames, a fast
     // sprint flicker.
     // Pose priority: dash run > climb > airborne > crouch > landing dip >
-    // walk > standing. Climb/air/crouch use dedicated pose art (v0.3.4
-    // measured meta); each falls back to the standing pose (crouch then
+    // walk > standing. Climb/air/crouch use dedicated pose art
+    // (measured meta); each falls back to the standing pose (crouch then
     // keeps its 0.78 squash) when its art failed to load.
     let H=P_H*2;
     let rec=IMG.rei, anchor=0.18, anim=false, noFlip=false;
     const aidx=Math.floor(p.walkT*0.75)%8;      // run set: 8 frames
-    const widx=Math.floor(p.walkT*1.6875)%18;   // walk set: 18 frames, same cycle length
+    const widx=Math.floor(p.walkT*1.5)%16;      // walk set: 16 frames, same cycle length
     if(p.dashT>0 && artSetOk('rei-run-')){
-      rec=IMG['rei-run-'+aidx]; anchor=0.734; anim=true;   // run canvas feet anchor
+      rec=IMG['rei-run-'+aidx]; anchor=0.56; H=112.5; anim=true;   // run canvas feet anchor
     } else if(p.climb && IMG['rei-climb-0'].ok && IMG['rei-climb-1'].ok){
-      // v0.3.4: climb art is a BACK view (we see her back, rifle at her
+      // climb art is a BACK view (we see her back, rifle at her
       // side) — symmetric, so it is never mirrored by facing (noFlip).
-      rec=IMG['rei-climb-'+(Math.floor(p.climbT*0.75)%2)]; anchor=0.498; H=118.0; anim=true; noFlip=true;
+      // H includes the raised arm; the body itself renders ~112 tall.
+      rec=IMG['rei-climb-'+(Math.floor(p.climbT*0.75)%2)]; anchor=0.454; H=130.7; anim=true; noFlip=true;
     } else if(!p.onGround && !p.climb && p.dashT<=0 && IMG['rei-jump'].ok){
-      // v0.3.4: rising pose (legs extended) while vy<0; descending pose
+      // rising pose (legs extended) while vy<0; descending pose
       // (legs reaching down) while falling, when its art loaded.
       if(p.vy>=0 && IMG['rei-fall'].ok){ rec=IMG['rei-fall']; anchor=0.188; H=80.4; }
       else { rec=IMG['rei-jump']; anchor=0.134; H=106.9; }
@@ -833,9 +860,9 @@ function drawRei(p){
     } else if(p.crouch && p.onGround && IMG['rei-crouch'].ok){
       rec=IMG['rei-crouch']; anchor=0.228; H=70.4; anim=true; // real crouch pose, NO squash
     } else if(p.landT>0 && p.onGround && Math.abs(p.vx)<=20 && !p.crouch && !p.climb && IMG['rei-crouch'].ok){
-      rec=IMG['rei-crouch']; anchor=0.228; H=70.4; anim=true; // landing dip (v0.3.4)
-    } else if(Math.abs(p.vx)>20 && p.onGround && !p.climb && !p.crouch && artSetOkN('rei-walk-',18)){
-      rec=IMG['rei-walk-'+widx]; anchor=0.346; anim=true;  // walk canvas feet anchor
+      rec=IMG['rei-crouch']; anchor=0.228; H=70.4; anim=true; // landing dip
+    } else if(Math.abs(p.vx)>20 && p.onGround && !p.climb && !p.crouch && artSetOkN('rei-walk-',16)){
+      rec=IMG['rei-walk-'+widx]; anchor=0.356; H=111.4; anim=true;  // walk canvas feet anchor
     }
     const W=H*rec.img.naturalWidth/rec.img.naturalHeight;
     ctx.save(); ctx.translate(cx, feet); ctx.scale(noFlip?1:p.face,1);
@@ -936,7 +963,7 @@ function drawAgent(e){
   }
   if(e.alive && e.moving && artSetOkN('agent-walk-',10)){
     // patrol walk cycle: frames advance ∝ distance (walkT), art faces
-    // left, flip when he faces right. v0.3.4: 10 frames at *0.9375 keeps
+    // left, flip when he faces right. 10 frames at *0.9375 keeps
     // the same cycle duration the 8-frame set had at *0.75.
     drawArt(IMG['agent-walk-'+(Math.floor(e.walkT*0.9375)%10)], cx, feet, 108.3, e.dir>0, 0.517);
     return;
@@ -1639,7 +1666,7 @@ function runTests(){
        moved && crouched && jumped,
        'dx='+Math.round(p.x-x0)+' crouch='+crouched+' vy='+Math.round(p.vy));
   }
-  // T13: pad dominant-axis gating (v0.3.4) — a tilted walking stick must not
+  // T13: pad dominant-axis gating — a tilted walking stick must not
   // enter ladders (up) or drop through hatches (down); a mostly-vertical
   // stick still does.
   {
@@ -1699,6 +1726,102 @@ function runTests(){
     ok('T16 hard landing sets landT>0 on the landing step', landed && sawLandT,
        'landed='+landed+' sawLandT='+sawLandT);
   }
+  // T17: coyote time (0.10s) — walk off the B1 roof east edge (roof
+  // x240..900, top 380). A jump pressed ~0.06s (4 steps) after leaving the
+  // ground still fires; one pressed ~0.11s (7 steps) after does not.
+  {
+    const run=(pressAt)=>{
+      const s=createState(); const p=s.player; p.x=860; p.y=380-P_H; p.onGround=true;
+      let leftGround=false, airSteps=0, jumped=false, landed=false;
+      for(let i=0;i<300;i++){
+        const inp=baseInp(); inp.right=true;
+        if(leftGround){ airSteps++; if(airSteps===pressAt){ inp.jumpPressed=true; inp.jumpHeld=true; } }
+        stepWorld(s, inp, DT);
+        if(!leftGround && !p.onGround && p.vy>0) leftGround=true;
+        else if(leftGround){
+          if(p.vy<-1) jumped=true;
+          if(p.onGround) landed=true;
+        }
+        if(landed) break;
+      }
+      return {jumped, landed};
+    };
+    const a=run(4);
+    ok('T17a coyote: jump 0.06s after leaving a ledge still fires', a.jumped===true, 'jumped='+a.jumped);
+    const b=run(7);
+    ok('T17b coyote expired: jump 0.11s after leaving a ledge does NOT fire',
+       b.jumped===false && b.landed===true, 'jumped='+b.jumped+' landed='+b.landed);
+  }
+  // T18: jump buffer (0.12s) — pressing jump ~0.08s before landing fires
+  // the jump within 2 steps of touchdown.
+  {
+    const s=createState(); const p=s.player; p.x=400; p.y=560; p.vy=0; p.onGround=false;
+    let pressed=false, landStep=-1, jumpStep=-1, step=0;
+    for(let i=0;i<240;i++){
+      step++;
+      const inp=baseInp();
+      if(!pressed && p.vy>0 && (700-(p.y+P_H))<=30){ inp.jumpPressed=true; pressed=true; }
+      const wasAir=!p.onGround;
+      stepWorld(s, inp, DT);
+      if(landStep<0 && wasAir && p.onGround) landStep=step;
+      if(landStep>0 && jumpStep<0 && p.vy<-1) jumpStep=step;
+      if(jumpStep>0) break;
+    }
+    ok('T18 jump buffer: press before landing jumps within 2 steps of landing',
+       pressed && landStep>0 && jumpStep>0 && jumpStep-landStep<=2,
+       'pressed='+pressed+' landStep='+landStep+' jumpStep='+jumpStep);
+  }
+  // T19: air control — jump straight up with no horizontal input, then
+  // hold left mid-air: vx must go negative well before landing.
+  {
+    const s=createState(); const p=s.player; p.x=400; p.y=644; p.onGround=true;
+    let phase=0, reversed=false;
+    for(let i=0;i<240;i++){
+      const inp=baseInp(); inp.jumpHeld=true;
+      if(phase===0){ inp.jumpPressed=true; phase=1; }
+      else if(!p.onGround){ inp.left=true; if(p.vx<-50) reversed=true; }
+      stepWorld(s, inp, DT);
+      if(phase===1 && p.onGround && reversed) break;
+    }
+    ok('T19 air control: holding left mid-air reverses vx before landing', reversed, 'vx='+Math.round(p.vx));
+  }
+  // T20: variable gravity — the per-step vy gain inside the apex band
+  // (|vy|<=110) is much smaller than during the fall (vy>300).
+  {
+    const s=createState(); const p=s.player; p.x=400; p.y=644; p.onGround=true;
+    let prevVy=null, apexSum=0, apexN=0, fallSum=0, fallN=0, airborne=false;
+    for(let i=0;i<240;i++){
+      const inp=baseInp(); inp.jumpHeld=true;
+      if(i===0) inp.jumpPressed=true;
+      stepWorld(s, inp, DT);
+      if(!p.onGround){
+        airborne=true;
+        if(prevVy!==null){
+          const d=p.vy-prevVy, mid=(p.vy+prevVy)/2;
+          if(Math.abs(mid)<=110){ apexSum+=d; apexN++; }
+          else if(mid>300){ fallSum+=d; fallN++; }
+        }
+        prevVy=p.vy;
+      } else if(airborne) break;
+    }
+    const apexAvg=apexN?apexSum/apexN:1e9, fallAvg=fallN?fallSum/fallN:0;
+    ok('T20 apex float: gravity near apex < gravity in fall',
+       apexN>=5 && fallN>=3 && apexAvg < fallAvg*0.55,
+       'apexAvg='+apexAvg.toFixed(1)+' (n='+apexN+') fallAvg='+fallAvg.toFixed(1)+' (n='+fallN+')');
+  }
+  // T21: acceleration ramps — from standstill, holding right reaches
+  // >=90% of RUN within 0.13s; after release, |vx|<10 within 0.13s.
+  {
+    const s=createState(); const p=s.player; p.x=300; p.y=644; p.onGround=true;
+    const inp=baseInp(); inp.right=true;
+    let tUp=-1;
+    for(let i=0;i<60;i++){ stepWorld(s, inp, DT); if(tUp<0 && p.vx>=RUN*0.9) tUp=(i+1)*DT; }
+    let tStop=-1;
+    for(let i=0;i<60;i++){ stepWorld(s, baseInp(), DT); if(tStop<0 && Math.abs(p.vx)<10) tStop=(i+1)*DT; }
+    ok('T21 accel/decel ramps: >=90% RUN in <=0.13s, full stop in <=0.13s',
+       tUp>0 && tUp<=0.13 && tStop>0 && tStop<=0.13,
+       'tUp='+tUp.toFixed(3)+' tStop='+tStop.toFixed(3));
+  }
   return {pass, fail, log};
 }
 const __host = (typeof window!=='undefined') ? window : globalThis;
@@ -1708,7 +1831,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.4 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.5 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
