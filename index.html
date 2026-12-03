@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.3)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.4)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -141,7 +141,7 @@
     <div class="panel">
       <h2>AREA 1 CLEAR — 脱出地点に到達</h2>
       <p id="clear-stats"></p>
-      <p>試作 v0.3.3 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
+      <p>試作 v0.3.4 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
       <button class="btn" id="btn-continue">▶ 探索を続ける</button>
       <button class="btn" id="btn-to-title">▶ タイトルへ戻る</button>
     </div>
@@ -150,7 +150,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.3.3</div>
+    <div id="version">prototype v0.3.4</div>
   </div>
 
   <pre id="testout"></pre>
@@ -165,7 +165,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.3.3
+   REDLINE AGENT — Backtrack Protocol  prototype v0.3.4
    Single-file Metroidvania slice: Area 1 "都会・夜"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -255,7 +255,7 @@ function createState(){
     t:0, startedAt:0,
     player:{ x:200, y:644, vx:0, vy:0, face:1, onGround:false, crouch:false,
              climb:false, dashT:0, dashCd:0, dashDir:1, hp:5, maxHp:5,
-             invulnT:0, shootCd:0, dropT:0, walkT:0, climbT:0, muzzleT:0, dead:false },
+             invulnT:0, shootCd:0, dropT:0, walkT:0, climbT:0, muzzleT:0, landT:0, dead:false },
     dash:false, cleared:false, kills:0,
     enemies: ENEMY_DEFS.map(d=>({ ...d, hp:1, alive:true, dir:-1, aimT:0, fireT:0, warnT:0, walkT:0,
                                   moving:true, dead:false, deathT:0, deathPattern:null })),
@@ -406,9 +406,32 @@ function stepPlayer(s, inp, dt){
   }
   if(!inp.jumpHeld && p.vy<-250) p.vy=-250; // variable jump height (cut once per frame is fine at fixed dt)
 
-  // integrate X
+  // integrate X. Step-up (v0.3.4): cars (84px) and roof props (44px) are
+  // solids, so plain ground walking bumped to a dead stop against them.
+  // When grounded (p.onGround still holds last step's grounded state here —
+  // the jump / drop-through branches above clear it, and the climb path
+  // returned earlier) and blocked, lift onto the highest blocking top if it
+  // is at most 92px above the feet and the spot landed on is clear. Tall
+  // walls never qualify: roof slabs are 200px+ above the street, and the
+  // subway east wall (the real breaker blocker — the rubble pile itself is
+  // decoration with no rect) tops out 220px above the subway floor, so the
+  // rubble gate stays shut until 破砕弾 with no special flag.
+  const groundedStep = p.onGround;
   p.x += p.vx*dt;
   let r=playerRect(p);
+  if(groundedStep && p.vx!==0){
+    const feetBottom=p.y+pH(p);
+    let top=null;
+    for(const sol of ALL_SOLIDS){
+      if(rectsOverlap(r,sol) && sol.y<feetBottom && feetBottom-sol.y<=92){
+        if(top===null || sol.y<top) top=sol.y;
+      }
+    }
+    if(top!==null){
+      const placed={x:p.x, y:top-pH(p), w:P_W, h:pH(p)};
+      if(!ALL_SOLIDS.some(sol=>rectsOverlap(placed,sol))){ p.y=top-pH(p); r=playerRect(p); }
+    }
+  }
   for(const sol of ALL_SOLIDS){
     if(rectsOverlap(r,sol)){
       if(p.vx>0) p.x=sol.x-P_W; else if(p.vx<0) p.x=sol.x+sol.w;
@@ -418,6 +441,7 @@ function stepPlayer(s, inp, dt){
   p.x=Math.max(-30, Math.min(WORLD_W-P_W, p.x));
   // integrate Y
   const prevFeet = feetBefore, prevTop = p.y;
+  const vyImpact = p.vy, wasGround = p.onGround; // captured before collision zeroes vy
   p.y += p.vy*dt;
   p.onGround=false;
   r=playerRect(p);
@@ -438,6 +462,8 @@ function stepPlayer(s, inp, dt){
       }
     }
   }
+  // hard landing (fell with vy>=300) -> brief landing dip (drawn by drawRei)
+  if(!wasGround && p.onGround && vyImpact>=300) p.landT=0.09;
   if(Math.abs(p.vx)>12 && p.onGround) p.walkT+=dt*Math.abs(p.vx)*0.045; else if(p.onGround) p.walkT=0;
 }
 /* ---------------- Combat ---------------- */
@@ -464,7 +490,7 @@ function playerShoot(s){
   if(best){ best.hp-=1; if(best.hp<=0){ best.alive=false; s.kills++; startDeath(best); } }
   return best;
 }
-/* Death state (v0.3.3): `alive` flips false at the death moment exactly as
+/* Death state: `alive` flips false at the death moment exactly as
    before, so kills / gate status / save serialization keep their existing
    triggers. `dead`+`deathT` are a purely visual corpse state on top: every
    interaction path (targeting, contact, bullets, AI) keys off `alive`, so a
@@ -584,6 +610,7 @@ function pointSegDist(px,py,x1,y1,x2,y2){
 function stepWorld(s, inp, dt){
   s.t+=dt;
   const p=s.player;
+  p.landT=Math.max(0,(p.landT||0)-dt); // landing-dip timer (set in stepPlayer)
   stepPlayer(s, inp, dt);
   if(inp.shootPressed) playerShoot(s);
   stepEnemies(s, dt);
@@ -637,13 +664,22 @@ function storageClear(){
    Mirrors the keyboard paths: stick L/R = ArrowLeft/Right, stick down =
    ArrowDown (crouch), stick up = ArrowUp (ladders), jump button edge+held =
    ArrowUp/W/Space, dash button edge = Shift/X, shoot held = Z/J auto-repeat
-   (the 0.22s shoot cooldown gates the actual fire rate). */
+   (the 0.22s shoot cooldown gates the actual fire rate).
+   v0.3.4: the stick is dominant-axis gated — horizontal flags only when
+   |stickX| >= |stickY|, vertical flags only when |stickY| > |stickX| — so
+   walking past a ladder/hatch with a slightly tilted stick no longer
+   climbs or drops by accident. The keyboard path is not gated. */
 function applyPadInput(inp, pad){
   if(!pad) return inp;
-  if(pad.stickX < -0.35) inp.left = true;
-  if(pad.stickX >  0.35) inp.right = true;
-  if(pad.stickY >  0.40) inp.down = true;
-  if(pad.stickY < -0.40) inp.up = true;
+  const ax=Math.abs(pad.stickX), ay=Math.abs(pad.stickY);
+  if(ax>=ay){
+    if(pad.stickX < -0.35) inp.left = true;
+    if(pad.stickX >  0.35) inp.right = true;
+  }
+  if(ay>ax){
+    if(pad.stickY >  0.40) inp.down = true;
+    if(pad.stickY < -0.40) inp.up = true;
+  }
   if(pad.jump) inp.jumpHeld = true;
   if(pad.jumpEdge) inp.jumpPressed = true;
   if(pad.dashEdge) inp.dashPressed = true;
@@ -710,20 +746,22 @@ loadArt('facade','assets/facade.jpg');
 loadArt('subway','assets/subway.jpg');
 loadArt('rubble','assets/rubble.png');
 loadArt('crate','assets/crate.png');
-// Rei walk/run animation frames, cut from generated video (v0.3.2). Each set
+// Rei walk/run animation frames, cut from generated video. Each set
 // shares one canvas size; if ANY frame of a set fails, that set is not used
 // and drawRei falls back to the standing rei.png for it.
-for(let i=0;i<8;i++){
-  loadArt('rei-walk-'+i, 'assets/rei-walk-'+i+'.png');
-  loadArt('rei-run-'+i,  'assets/rei-run-'+i+'.png');
-}
-// v0.3.3 poses / enemy sets (numbers from assets/anim-meta2.json)
+// v0.3.4: the walk set grew to 18 frames (denser in-betweens, same cycle
+// duration); the run set stays 8.
+for(let i=0;i<18;i++) loadArt('rei-walk-'+i, 'assets/rei-walk-'+i+'.png');
+for(let i=0;i<8;i++) loadArt('rei-run-'+i,  'assets/rei-run-'+i+'.png');
+// Poses / enemy sets (v0.3.4 measured meta; jump = rising pose, fall =
+// descending pose, climb = back view)
 loadArt('rei-crouch','assets/rei-crouch.png');
 loadArt('rei-jump','assets/rei-jump.png');
+loadArt('rei-fall','assets/rei-fall.png');
 loadArt('rei-climb-0','assets/rei-climb-0.png');
 loadArt('rei-climb-1','assets/rei-climb-1.png');
 loadArt('agent-ready','assets/agent-ready.png');
-for(let i=0;i<8;i++) loadArt('agent-walk-'+i, 'assets/agent-walk-'+i+'.png');
+for(let i=0;i<10;i++) loadArt('agent-walk-'+i, 'assets/agent-walk-'+i+'.png');
 for(const dset of ['back','fwd','side'])
   for(let i=0;i<4;i++) loadArt('agent-death-'+dset+'-'+i, 'assets/agent-death-'+dset+'-'+i+'.png');
 function artSetOkN(prefix, n){
@@ -763,32 +801,44 @@ function drawRei(p){
   const feet=p.y+(p.crouch?P_H_CROUCH:P_H), cx=p.x+P_W/2;
   if(IMG.rei.ok){
     // realized sprite: ~2x hitbox height, feet on the hitbox bottom. Pose =
-    // standing rei.png, or video-cut walk/run frames (v0.3.2): dash -> run set,
-    // ground movement -> walk set. A set is used only if all 8 frames loaded.
+    // standing rei.png, or video-cut walk/run frames: dash -> run set,
+    // ground movement -> walk set. A set is used only if ALL its frames
+    // loaded (run 8, walk 18 since v0.3.4).
     // Frame index from walkT (advances ∝ ground speed, so feet stay synced):
     // walkT rate is |vx|*0.045/s -> at walk speed 272 that is ~12.2/s, so
-    // *0.75 gives ~9 fps (8-frame cycle ~0.87s / ~237px); during the 0.16s
-    // dash burst (vx 780) it advances ~4 frames, a fast sprint flicker.
-    // v0.3.3 pose priority: dash run > climb > airborne > crouch > walk >
-    // standing. Climb/air/crouch use dedicated pose art (anim-meta2 numbers);
-    // each falls back to the standing pose (crouch then keeps its 0.78 squash)
-    // when its art failed to load.
+    // *0.75 gives ~9 fps (8-frame run cycle ~0.87s / ~237px) and *1.6875
+    // gives ~20.6 fps over the 18-frame walk set (same ~0.87s cycle);
+    // during the 0.16s dash burst (vx 780) it advances ~4 frames, a fast
+    // sprint flicker.
+    // Pose priority: dash run > climb > airborne > crouch > landing dip >
+    // walk > standing. Climb/air/crouch use dedicated pose art (v0.3.4
+    // measured meta); each falls back to the standing pose (crouch then
+    // keeps its 0.78 squash) when its art failed to load.
     let H=P_H*2;
-    let rec=IMG.rei, anchor=0.18, anim=false;
-    const aidx=Math.floor(p.walkT*0.75)%8;
+    let rec=IMG.rei, anchor=0.18, anim=false, noFlip=false;
+    const aidx=Math.floor(p.walkT*0.75)%8;      // run set: 8 frames
+    const widx=Math.floor(p.walkT*1.6875)%18;   // walk set: 18 frames, same cycle length
     if(p.dashT>0 && artSetOk('rei-run-')){
       rec=IMG['rei-run-'+aidx]; anchor=0.734; anim=true;   // run canvas feet anchor
     } else if(p.climb && IMG['rei-climb-0'].ok && IMG['rei-climb-1'].ok){
-      rec=IMG['rei-climb-'+(Math.floor(p.climbT*0.75)%2)]; anchor=0.389; H=112.2; anim=true;
+      // v0.3.4: climb art is a BACK view (we see her back, rifle at her
+      // side) — symmetric, so it is never mirrored by facing (noFlip).
+      rec=IMG['rei-climb-'+(Math.floor(p.climbT*0.75)%2)]; anchor=0.498; H=118.0; anim=true; noFlip=true;
     } else if(!p.onGround && !p.climb && p.dashT<=0 && IMG['rei-jump'].ok){
-      rec=IMG['rei-jump']; anchor=0.135; H=64.5; anim=true;
+      // v0.3.4: rising pose (legs extended) while vy<0; descending pose
+      // (legs reaching down) while falling, when its art loaded.
+      if(p.vy>=0 && IMG['rei-fall'].ok){ rec=IMG['rei-fall']; anchor=0.188; H=80.4; }
+      else { rec=IMG['rei-jump']; anchor=0.134; H=106.9; }
+      anim=true;
     } else if(p.crouch && p.onGround && IMG['rei-crouch'].ok){
       rec=IMG['rei-crouch']; anchor=0.228; H=70.4; anim=true; // real crouch pose, NO squash
-    } else if(Math.abs(p.vx)>20 && p.onGround && !p.climb && !p.crouch && artSetOk('rei-walk-')){
-      rec=IMG['rei-walk-'+aidx]; anchor=0.574; anim=true;  // walk canvas feet anchor
+    } else if(p.landT>0 && p.onGround && Math.abs(p.vx)<=20 && !p.crouch && !p.climb && IMG['rei-crouch'].ok){
+      rec=IMG['rei-crouch']; anchor=0.228; H=70.4; anim=true; // landing dip (v0.3.4)
+    } else if(Math.abs(p.vx)>20 && p.onGround && !p.climb && !p.crouch && artSetOkN('rei-walk-',18)){
+      rec=IMG['rei-walk-'+widx]; anchor=0.346; anim=true;  // walk canvas feet anchor
     }
     const W=H*rec.img.naturalWidth/rec.img.naturalHeight;
-    ctx.save(); ctx.translate(cx, feet); ctx.scale(p.face,1);
+    ctx.save(); ctx.translate(cx, feet); ctx.scale(noFlip?1:p.face,1);
     if(p.invulnT>0 && Math.floor(p.invulnT*14)%2===0) ctx.globalAlpha=0.35;
     if(!anim && p.crouch) ctx.scale(1,0.78);
     if(!anim && p.dashT>0) ctx.rotate(0.07); // run art already leans; no tilt on anim frames
@@ -884,10 +934,11 @@ function drawAgent(e){
     if(IMG.agent.ok){ drawArt(IMG.agent, cx, feet, 108, e.dir>0, 0.70); ctx.restore(); return; }
     ctx.restore();
   }
-  if(e.alive && e.moving && artSetOk('agent-walk-')){
-    // patrol walk cycle (v0.3.3): frames advance ∝ distance (walkT), art
-    // faces left, flip when he faces right.
-    drawArt(IMG['agent-walk-'+(Math.floor(e.walkT*0.75)%8)], cx, feet, 108.8, e.dir>0, 0.523);
+  if(e.alive && e.moving && artSetOkN('agent-walk-',10)){
+    // patrol walk cycle: frames advance ∝ distance (walkT), art faces
+    // left, flip when he faces right. v0.3.4: 10 frames at *0.9375 keeps
+    // the same cycle duration the 8-frame set had at *0.75.
+    drawArt(IMG['agent-walk-'+(Math.floor(e.walkT*0.9375)%10)], cx, feet, 108.3, e.dir>0, 0.517);
     return;
   }
   if(e.alive && !e.moving && IMG['agent-ready'].ok){
@@ -919,7 +970,7 @@ function drawAgent(e){
 }
 function drawSniper(e){
   const er=enemyRect(e), cx=er.x+13, feet=e.floorY;
-  // v0.3.3: a dead sniper has no death art — he fades out in place over 0.5s
+  // a dead sniper has no death art — he fades out in place over 0.5s
   const fade = e.alive ? 1 : Math.max(0, 1-(e.deathT||0)/0.5);
   if(IMG.sniper.ok){
     // realized sprite: prone, 120px wide, lying on floorY. Art faces left;
@@ -983,7 +1034,7 @@ function drawWorld(s, dt){
   // subway backdrop
   ctx.fillStyle='#080b12'; ctx.fillRect(560,790,1880,290);
   if(IMG.subway.ok){
-    // realized station texture (v0.3.3): clipped to the backdrop band
+    // realized station texture: clipped to the backdrop band
     // (ceiling y800 .. y980, subway x range), tiled horizontally at the
     // band's height, darkened so it stays behind gameplay.
     const bx=560, by=800, bw=1880, bh=180;
@@ -1077,7 +1128,7 @@ function drawWorld(s, dt){
     ctx.stroke();
     ctx.lineWidth=3;
   }
-  // props (AC units): realized crate art fills the prop rect (v0.3.3);
+  // props (AC units): realized crate art fills the prop rect;
   // code-drawn unit as fallback.
   for(const pr of PROPS){
     if(IMG.crate.ok){ ctx.drawImage(IMG.crate.img, pr.x, pr.y, pr.w, pr.h); continue; }
@@ -1588,6 +1639,66 @@ function runTests(){
        moved && crouched && jumped,
        'dx='+Math.round(p.x-x0)+' crouch='+crouched+' vy='+Math.round(p.vy));
   }
+  // T13: pad dominant-axis gating (v0.3.4) — a tilted walking stick must not
+  // enter ladders (up) or drop through hatches (down); a mostly-vertical
+  // stick still does.
+  {
+    const padInp=(pad)=>applyPadInput(baseInp(), Object.assign(
+      {stickX:0, stickY:0, jump:false, jumpEdge:false, shoot:false, dashEdge:false}, pad));
+    const a=padInp({stickX:0.9, stickY:-0.5});
+    ok('T13a right-dominant stick + up tilt does NOT set up (ladder pass-by)', a.right===true && !a.up);
+    const b=padInp({stickX:0.2, stickY:-0.9});
+    ok('T13b up-dominant stick sets up', b.up===true && !b.right);
+    const c=padInp({stickX:0.9, stickY:0.5});
+    ok('T13c right-dominant stick + down tilt does NOT set down (hatch pass-by)', c.right===true && !c.down);
+    const d=padInp({stickX:0.2, stickY:0.9});
+    ok('T13d down-dominant stick sets down', d.down===true && !d.right);
+  }
+  // T14: step-up — walking right on the street into the car at x640 (top
+  // 616, 84px above the street) climbs onto its roof and keeps going,
+  // without jumping and without ever being blocked permanently.
+  {
+    const s=createState(); const p=s.player; p.x=560; p.y=700-P_H; p.onGround=true;
+    const inp=baseInp(); inp.right=true;
+    let onRoof=false, maxX=p.x;
+    for(let i=0;i<200;i++){
+      stepWorld(s, inp, DT);
+      if(p.x>maxX) maxX=p.x;
+      if(Math.abs((p.y+pH(p))-616)<2) onRoof=true;
+    }
+    ok('T14 step-up: ground walk steps onto car roof and keeps moving',
+       onRoof && maxX>900, 'maxX='+Math.round(maxX)+' onRoof='+onRoof);
+  }
+  // T15: step-up must NOT cross the subway rubble gate. The pile is art
+  // only; the blocker is the east wall (x2400, top y790 = 220px above the
+  // subway floor), far over the 92px step limit.
+  {
+    const s=createState(); const p=s.player;
+    s.enemies.find(e=>e.id==='a2').alive=false; // keep the patrol out of this check
+    p.x=2200; p.y=1010-P_H; p.onGround=true;
+    const inp=baseInp(); inp.right=true;
+    let maxRight=p.x+P_W, reachedWall=false;
+    for(let i=0;i<240;i++){
+      stepWorld(s, inp, DT);
+      if(p.x+P_W>maxRight) maxRight=p.x+P_W;
+      if(p.x>=2340) reachedWall=true;
+    }
+    ok('T15 step-up does NOT cross the subway east wall (rubble gate)',
+       reachedWall && maxRight<=2400+0.01 && (p.y+pH(p))===1010,
+       'maxRight='+Math.round(maxRight)+' feet='+(p.y+pH(p)));
+  }
+  // T16: hard landing sets landT (the landing dip timer)
+  {
+    const s=createState(); const p=s.player; p.x=300; p.y=200; p.vy=0; p.onGround=false;
+    let sawLandT=false, landed=false;
+    for(let i=0;i<240 && !landed;i++){
+      stepWorld(s, baseInp(), DT);
+      if(p.landT>0) sawLandT=true;
+      if(p.onGround) landed=true;
+    }
+    ok('T16 hard landing sets landT>0 on the landing step', landed && sawLandT,
+       'landed='+landed+' sawLandT='+sawLandT);
+  }
   return {pass, fail, log};
 }
 const __host = (typeof window!=='undefined') ? window : globalThis;
@@ -1597,7 +1708,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.3 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.4 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
