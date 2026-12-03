@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.2.4)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.2.5)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -124,7 +124,7 @@
   </div>
   <div id="toast"></div>
   <div id="controls-note"></div>
-  <div id="touch-hint">左スティック：移動／下：しゃがむ<br>ボタン：跳ぶ・撃つ・走る<br>スワイプ操作（フリック等）も併用可</div>
+  <div id="touch-hint">左スティック：移動／下：しゃがむ<br>ボタン：跳ぶ・撃つ（能力で増加）<br>スワイプ操作（フリック等）も併用可</div>
 
   <div id="pad">
     <div id="stick"><div id="stick-knob"></div></div>
@@ -150,7 +150,7 @@
     <div class="panel">
       <h2>AREA 1 CLEAR — 脱出地点に到達</h2>
       <p id="clear-stats"></p>
-      <p>試作 v0.2.4 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
+      <p>試作 v0.2.5 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
       <button class="btn" id="btn-continue">▶ 探索を続ける</button>
       <button class="btn" id="btn-to-title">▶ タイトルへ戻る</button>
     </div>
@@ -159,7 +159,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.2.4</div>
+    <div id="version">prototype v0.2.5</div>
   </div>
 
   <pre id="testout"></pre>
@@ -174,7 +174,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.2.4
+   REDLINE AGENT — Backtrack Protocol  prototype v0.2.5
    Single-file Metroidvania slice: Area 1 "都会・夜"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -989,7 +989,7 @@ function toast(msg, ms){
   clearTimeout(toastTimer); toastTimer=setTimeout(()=>toastEl.style.opacity=0, ms||2400);
 }
 if(hadSave) $('start-prompt').textContent='TAP TO CONTINUE';
-$('controls-note').innerHTML='⌨ ←→ 移動／↑ ジャンプ／↓ しゃがむ・梯子／Shift ダッシュ／Z 射撃／M マップ<br>📱 左スティック：移動・しゃがむ／右ボタン：跳ぶ・撃つ・走る（スワイプ操作も可）';
+$('controls-note').innerHTML='⌨ ←→ 移動／↑ ジャンプ／↓ しゃがむ・梯子／Shift ダッシュ／Z 射撃／M マップ<br>📱 左スティック：移動・しゃがむ／右ボタン：跳ぶ・撃つ（ボタンは能力の入手で増えます。スワイプ操作も可）';
 setTimeout(()=>{ $('controls-note').style.opacity=0; }, 14000);
 if('ontouchstart' in window) $('touch-hint').style.display='block';
 
@@ -1351,7 +1351,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.2.4 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.2.5 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
