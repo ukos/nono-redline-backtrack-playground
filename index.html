@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.2)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.3)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -35,12 +35,6 @@
   #toast { position:absolute; top:64px; left:50%; transform:translateX(-50%); z-index:6;
     background:rgba(8,12,22,.85); border:1px solid #54628a; border-radius:6px; padding:8px 18px;
     font-size:15px; letter-spacing:1px; white-space:nowrap; opacity:0; transition:opacity .25s; pointer-events:none; }
-  #controls-note { position:absolute; left:12px; bottom:150px; z-index:5; font-size:11.5px; line-height:1.7;
-    color:#aeb9d2; background:rgba(8,12,22,.62); border-radius:6px; padding:7px 10px; pointer-events:none;
-    transition:opacity 1s; max-width:92vw; }
-  #touch-hint { position:absolute; right:12px; bottom:178px; z-index:4; font-size:11px; color:#7787a5;
-    text-align:right; line-height:1.7; pointer-events:none; display:none; }
-
   /* ---------- On-screen pad (stick + action buttons) ---------- */
   #pad { position:absolute; inset:0; z-index:6; display:none; pointer-events:none; }
   #stick { position:absolute; left:20px; bottom:20px; width:124px; height:124px; border-radius:50%;
@@ -122,8 +116,6 @@
     </div>
   </div>
   <div id="toast"></div>
-  <div id="controls-note"></div>
-  <div id="touch-hint">左スティック：移動／下：しゃがむ<br>ボタン：跳ぶ・撃つ（能力で増加）<br>スワイプ操作（フリック等）も併用可</div>
 
   <div id="pad">
     <div id="stick"><div id="stick-knob"></div></div>
@@ -149,7 +141,7 @@
     <div class="panel">
       <h2>AREA 1 CLEAR — 脱出地点に到達</h2>
       <p id="clear-stats"></p>
-      <p>試作 v0.3.2 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
+      <p>試作 v0.3.3 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
       <button class="btn" id="btn-continue">▶ 探索を続ける</button>
       <button class="btn" id="btn-to-title">▶ タイトルへ戻る</button>
     </div>
@@ -158,7 +150,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.3.2</div>
+    <div id="version">prototype v0.3.3</div>
   </div>
 
   <pre id="testout"></pre>
@@ -173,7 +165,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.3.2
+   REDLINE AGENT — Backtrack Protocol  prototype v0.3.3
    Single-file Metroidvania slice: Area 1 "都会・夜"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -263,9 +255,10 @@ function createState(){
     t:0, startedAt:0,
     player:{ x:200, y:644, vx:0, vy:0, face:1, onGround:false, crouch:false,
              climb:false, dashT:0, dashCd:0, dashDir:1, hp:5, maxHp:5,
-             invulnT:0, shootCd:0, dropT:0, walkT:0, muzzleT:0, dead:false },
+             invulnT:0, shootCd:0, dropT:0, walkT:0, climbT:0, muzzleT:0, dead:false },
     dash:false, cleared:false, kills:0,
-    enemies: ENEMY_DEFS.map(d=>({ ...d, hp:1, alive:true, dir:-1, aimT:0, fireT:0, warnT:0, walkT:0 })),
+    enemies: ENEMY_DEFS.map(d=>({ ...d, hp:1, alive:true, dir:-1, aimT:0, fireT:0, warnT:0, walkT:0,
+                                  moving:true, dead:false, deathT:0, deathPattern:null })),
     bullets:[], tracers:[],
     explored:{}, gatesSeen:{}, pickups: PICKUPS.map(p=>({...p})),
     saveFlashT:0, clearShown:false,
@@ -364,6 +357,7 @@ function stepPlayer(s, inp, dt){
       const sp=(inp.down?170:0)-(inp.up?170:0);
       p.vy=sp; p.vx=0;
       p.y+=p.vy*dt;
+      if(sp!==0) p.climbT+=dt*Math.abs(sp)*0.045; // climb anim advances only while actually moving
       if(ladder){ p.x=ladder.x+ladder.w/2-P_W/2;
         if(p.y+(p.crouch?P_H_CROUCH:P_H) > ladder.y+ladder.h+4 && sp>0){ p.climb=false; }
         if(p.y < ladder.y-((p.crouch?P_H_CROUCH:P_H))-4 && sp<0){ p.climb=false; p.y=ladder.y-(p.crouch?P_H_CROUCH:P_H); if(ladder.exitX!==undefined) p.x=ladder.exitX; }
@@ -467,9 +461,26 @@ function playerShoot(s){
   const endX = best? enemyRect(best).x+13 : mx+p.face*540;
   const endY = best? enemyRect(best).y+27 : my;
   s.tracers.push({x1:mx,y1:my,x2:endX,y2:endY,t:0.06});
-  if(best){ best.hp-=1; if(best.hp<=0){ best.alive=false; s.kills++; } }
+  if(best){ best.hp-=1; if(best.hp<=0){ best.alive=false; s.kills++; startDeath(best); } }
   return best;
 }
+/* Death state (v0.3.3): `alive` flips false at the death moment exactly as
+   before, so kills / gate status / save serialization keep their existing
+   triggers. `dead`+`deathT` are a purely visual corpse state on top: every
+   interaction path (targeting, contact, bullets, AI) keys off `alive`, so a
+   dying enemy is non-interactive from the death moment; only the renderer
+   keeps drawing it until deathT runs out. Agents play a 4-frame fall set
+   (0.14s/frame), hold the last frame 3.5s and fade over the final 0.7s;
+   snipers simply fade in place over 0.5s. */
+const DEATH_PATTERNS=['back','fwd','side'];
+function startDeath(e){
+  e.dead=true; e.deathT=0;
+  if(e.type==='agent'){
+    let sum=0; for(const ch of e.id) sum+=ch.charCodeAt(0);
+    e.deathPattern=DEATH_PATTERNS[sum%3];
+  }
+}
+function deathDuration(e){ return e.type==='sniper' ? 0.5 : 4*0.14+3.5; }
 function damagePlayer(s, kx){
   const p=s.player;
   if(p.invulnT>0 || p.dead) return;
@@ -480,7 +491,8 @@ function respawn(s){
   const p=s.player;
   p.x=200; p.y=644; p.vx=0; p.vy=0; p.hp=p.maxHp; p.dead=false; p.climb=false; p.invulnT=1.5;
   // regular agents revive; snipers stay dead (spec §6)
-  for(const e of s.enemies) if(e.type==='agent'){ e.alive=true; e.hp=1; e.x=ENEMY_DEFS.find(d=>d.id===e.id).x; e.aimT=0; e.fireT=0; }
+  for(const e of s.enemies) if(e.type==='agent'){ e.alive=true; e.hp=1; e.x=ENEMY_DEFS.find(d=>d.id===e.id).x; e.aimT=0; e.fireT=0;
+    e.dead=false; e.deathT=0; e.deathPattern=null; e.moving=true; }
   s.bullets.length=0;
 }
 
@@ -488,12 +500,17 @@ function respawn(s){
 function stepEnemies(s, dt){
   const p=s.player, pcx=p.x+P_W/2, pcy=p.y+pH(p)/2;
   for(const e of s.enemies){
-    if(!e.alive) continue;
+    if(!e.alive){
+      // corpse state: advance the death clock only; no AI, no interaction
+      if(e.dead){ e.deathT+=dt; if(e.deathT>=deathDuration(e)) e.dead=false; }
+      continue;
+    }
     const er=enemyRect(e), ecx=er.x+13, ecy=er.y+24;
     if(e.type==='agent'){
       const dist=Math.abs(pcx-ecx), dyOk=Math.abs(pcy-ecy)<130;
       const sees = dist<500 && dyOk && !losBlocked(ecx,ecy,pcx,pcy,true);
       if(sees && !p.dead){
+        e.moving=false;
         e.dir = pcx<ecx?-1:1; e.aimT+=dt;
         e.fireT-=dt;
         if(e.aimT>0.7 && e.fireT<=0){
@@ -502,8 +519,8 @@ function stepEnemies(s, dt){
           s.bullets.push({x:ecx+e.dir*16, y:ecy, vx:Math.cos(a)*540, vy:Math.sin(a)*540, t:1.6});
         }
       } else {
-        e.aimT=0; e.fireT=0.4;
-        e.x += e.dir*52*dt; e.walkT+=dt*5;
+        e.aimT=0; e.fireT=0.4; e.moving=true;
+        e.x += e.dir*52*dt; e.walkT+=dt*52*0.045; // ∝ distance, mirrors Rei's walkT
         if(e.x<e.minX){ e.x=e.minX; e.dir=1; } if(e.x>e.maxX){ e.x=e.maxX; e.dir=-1; }
       }
     } else if(e.type==='sniper'){
@@ -690,6 +707,9 @@ loadArt('sniper','assets/sniper.png');
 loadArt('car','assets/car.png');
 loadArt('pod','assets/pod.png');
 loadArt('facade','assets/facade.jpg');
+loadArt('subway','assets/subway.jpg');
+loadArt('rubble','assets/rubble.png');
+loadArt('crate','assets/crate.png');
 // Rei walk/run animation frames, cut from generated video (v0.3.2). Each set
 // shares one canvas size; if ANY frame of a set fails, that set is not used
 // and drawRei falls back to the standing rei.png for it.
@@ -697,10 +717,20 @@ for(let i=0;i<8;i++){
   loadArt('rei-walk-'+i, 'assets/rei-walk-'+i+'.png');
   loadArt('rei-run-'+i,  'assets/rei-run-'+i+'.png');
 }
-function artSetOk(prefix){
-  for(let i=0;i<8;i++){ const r=IMG[prefix+i]; if(!r || !r.ok) return false; }
+// v0.3.3 poses / enemy sets (numbers from assets/anim-meta2.json)
+loadArt('rei-crouch','assets/rei-crouch.png');
+loadArt('rei-jump','assets/rei-jump.png');
+loadArt('rei-climb-0','assets/rei-climb-0.png');
+loadArt('rei-climb-1','assets/rei-climb-1.png');
+loadArt('agent-ready','assets/agent-ready.png');
+for(let i=0;i<8;i++) loadArt('agent-walk-'+i, 'assets/agent-walk-'+i+'.png');
+for(const dset of ['back','fwd','side'])
+  for(let i=0;i<4;i++) loadArt('agent-death-'+dset+'-'+i, 'assets/agent-death-'+dset+'-'+i+'.png');
+function artSetOkN(prefix, n){
+  for(let i=0;i<n;i++){ const r=IMG[prefix+i]; if(!r || !r.ok) return false; }
   return true;
 }
+function artSetOk(prefix){ return artSetOkN(prefix, 8); }
 /* Draw rec.img standing on (cx, feet) at height h. anchorFrac = fraction of the
    image width that sits on cx (art is not always centered in its frame).
    flip mirrors horizontally around cx. */
@@ -739,11 +769,21 @@ function drawRei(p){
     // walkT rate is |vx|*0.045/s -> at walk speed 272 that is ~12.2/s, so
     // *0.75 gives ~9 fps (8-frame cycle ~0.87s / ~237px); during the 0.16s
     // dash burst (vx 780) it advances ~4 frames, a fast sprint flicker.
-    const H=P_H*2;
+    // v0.3.3 pose priority: dash run > climb > airborne > crouch > walk >
+    // standing. Climb/air/crouch use dedicated pose art (anim-meta2 numbers);
+    // each falls back to the standing pose (crouch then keeps its 0.78 squash)
+    // when its art failed to load.
+    let H=P_H*2;
     let rec=IMG.rei, anchor=0.18, anim=false;
     const aidx=Math.floor(p.walkT*0.75)%8;
     if(p.dashT>0 && artSetOk('rei-run-')){
       rec=IMG['rei-run-'+aidx]; anchor=0.734; anim=true;   // run canvas feet anchor
+    } else if(p.climb && IMG['rei-climb-0'].ok && IMG['rei-climb-1'].ok){
+      rec=IMG['rei-climb-'+(Math.floor(p.climbT*0.75)%2)]; anchor=0.389; H=112.2; anim=true;
+    } else if(!p.onGround && !p.climb && p.dashT<=0 && IMG['rei-jump'].ok){
+      rec=IMG['rei-jump']; anchor=0.135; H=64.5; anim=true;
+    } else if(p.crouch && p.onGround && IMG['rei-crouch'].ok){
+      rec=IMG['rei-crouch']; anchor=0.228; H=70.4; anim=true; // real crouch pose, NO squash
     } else if(Math.abs(p.vx)>20 && p.onGround && !p.climb && !p.crouch && artSetOk('rei-walk-')){
       rec=IMG['rei-walk-'+aidx]; anchor=0.574; anim=true;  // walk canvas feet anchor
     }
@@ -821,8 +861,40 @@ function drawRei(p){
       ctx.moveTo(p.x - p.face*(10+i*7), yy); ctx.lineTo(p.x - p.face*(44+i*9), yy); ctx.stroke(); }
   }
 }
+/* Agent death-set draw numbers (assets/anim-meta2.json) */
+const DEATH_META={ back:{h:109.0, a:0.648}, fwd:{h:108.0, a:0.828}, side:{h:108.0, a:0.600} };
+function corpseAlpha(e){
+  const t=e.deathT||0;
+  if(e.type==='sniper') return Math.max(0, 1-t/0.5);
+  const total=4*0.14+3.5; // fall frames + corpse hold; fade over the final 0.7s
+  return t>total-0.7 ? Math.max(0, (total-t)/0.7) : 1;
+}
 function drawAgent(e){
   const er=enemyRect(e), cx=er.x+13, feet=e.floorY;
+  if(!e.alive && e.dead){
+    // corpse: play the fall set for this enemy's pattern (frames at 0.14s),
+    // then hold frame 3 while corpseAlpha fades it out. Anchored at the death
+    // position: canvas bottom on floorY, anchorX on the rect center, flipped
+    // by the facing at death. Fallback: the plain agent.png (fading), then
+    // the code-drawn figure below.
+    const pat=e.deathPattern||'back', key='agent-death-'+pat+'-', dm=DEATH_META[pat];
+    const fi=Math.min(3, Math.floor((e.deathT||0)/0.14));
+    ctx.save(); ctx.globalAlpha=corpseAlpha(e);
+    if(artSetOkN(key,4)){ drawArt(IMG[key+fi], cx, feet, dm.h, e.dir>0, dm.a); ctx.restore(); return; }
+    if(IMG.agent.ok){ drawArt(IMG.agent, cx, feet, 108, e.dir>0, 0.70); ctx.restore(); return; }
+    ctx.restore();
+  }
+  if(e.alive && e.moving && artSetOk('agent-walk-')){
+    // patrol walk cycle (v0.3.3): frames advance ∝ distance (walkT), art
+    // faces left, flip when he faces right.
+    drawArt(IMG['agent-walk-'+(Math.floor(e.walkT*0.75)%8)], cx, feet, 108.8, e.dir>0, 0.523);
+    return;
+  }
+  if(e.alive && !e.moving && IMG['agent-ready'].ok){
+    // stationary at his post (alert / aiming): ready stance art
+    drawArt(IMG['agent-ready'], cx, feet, 101.2, e.dir>0, 0.683);
+    return;
+  }
   if(IMG.agent.ok){
     // realized sprite: ~2x hitbox height, feet on floorY. Art faces left and
     // its stance sits at x-frac 0.70 of the frame; flip when he faces right.
@@ -830,6 +902,7 @@ function drawAgent(e){
     return;
   }
   ctx.save(); ctx.translate(cx,feet); ctx.scale(e.dir,1);
+  if(!e.alive) ctx.globalAlpha=corpseAlpha(e); // code-drawn corpse fallback fades too
   const ph=e.walkT*2;
   ctx.strokeStyle='#1c1e26'; ctx.lineWidth=6; ctx.lineCap='round';
   ctx.beginPath(); ctx.moveTo(-3,0); ctx.lineTo(Math.sin(ph)*5,-2); ctx.moveTo(3,0); ctx.lineTo(Math.sin(ph+3.1)*5,-2); ctx.stroke();
@@ -846,6 +919,8 @@ function drawAgent(e){
 }
 function drawSniper(e){
   const er=enemyRect(e), cx=er.x+13, feet=e.floorY;
+  // v0.3.3: a dead sniper has no death art — he fades out in place over 0.5s
+  const fade = e.alive ? 1 : Math.max(0, 1-(e.deathT||0)/0.5);
   if(IMG.sniper.ok){
     // realized sprite: prone, 120px wide, lying on floorY. Art faces left;
     // flip when his laser aims to the right of his position.
@@ -853,12 +928,12 @@ function drawSniper(e){
     const aimRight = (e.laserX!==undefined && e.laserX!==null)
       ? (e.laserX > cx)
       : (cx < (e.zone.x0+e.zone.x1)/2);
-    ctx.save(); ctx.translate(cx, feet); if(aimRight) ctx.scale(-1,1);
+    ctx.save(); ctx.globalAlpha=fade; ctx.translate(cx, feet); if(aimRight) ctx.scale(-1,1);
     ctx.drawImage(IMG.sniper.img, -W/2, -H, W, H);
     ctx.restore();
     return;
   }
-  ctx.save(); ctx.translate(cx,feet);
+  ctx.save(); ctx.globalAlpha=fade; ctx.translate(cx,feet);
   ctx.fillStyle='#232733';
   ctx.beginPath(); ctx.moveTo(-9,0); ctx.lineTo(-6,-42); ctx.lineTo(7,-42); ctx.lineTo(10,0); ctx.closePath(); ctx.fill(); // long coat
   ctx.fillStyle='#e2b48c'; ctx.beginPath(); ctx.arc(0,-48,6.6,0,7); ctx.fill();
@@ -907,12 +982,25 @@ function drawWorld(s, dt){
 
   // subway backdrop
   ctx.fillStyle='#080b12'; ctx.fillRect(560,790,1880,290);
-  ctx.fillStyle='#0d1220';
-  for(let x=620;x<2400;x+=220) ctx.fillRect(x,800,26,280); // pillars
-  ctx.fillStyle='#11182c'; ctx.fillRect(640,880,760,86);    // parked train silhouette
-  ctx.fillStyle='#ffca7a'; for(let i=0;i<6;i++){ ctx.globalAlpha=0.75; ctx.fillRect(664+i*122,902,64,30); } ctx.globalAlpha=1;
-  ctx.fillStyle='#1b2742'; for(let x=640;x<2400;x+=180) ctx.fillRect(x,806,54,7); // ceiling lights base
-  ctx.fillStyle='rgba(255,214,140,0.85)'; for(let x=640;x<2400;x+=180) ctx.fillRect(x+8,807,38,3);
+  if(IMG.subway.ok){
+    // realized station texture (v0.3.3): clipped to the backdrop band
+    // (ceiling y800 .. y980, subway x range), tiled horizontally at the
+    // band's height, darkened so it stays behind gameplay.
+    const bx=560, by=800, bw=1880, bh=180;
+    const tw=bh*IMG.subway.img.naturalWidth/IMG.subway.img.naturalHeight;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(bx,by,bw,bh); ctx.clip();
+    for(let x=bx;x<bx+bw;x+=tw) ctx.drawImage(IMG.subway.img, x, by, tw, bh);
+    ctx.fillStyle='rgba(4,6,12,0.25)'; ctx.fillRect(bx,by,bw,bh);
+    ctx.restore();
+  } else {
+    ctx.fillStyle='#0d1220';
+    for(let x=620;x<2400;x+=220) ctx.fillRect(x,800,26,280); // pillars
+    ctx.fillStyle='#11182c'; ctx.fillRect(640,880,760,86);    // parked train silhouette
+    ctx.fillStyle='#ffca7a'; for(let i=0;i<6;i++){ ctx.globalAlpha=0.75; ctx.fillRect(664+i*122,902,64,30); } ctx.globalAlpha=1;
+    ctx.fillStyle='#1b2742'; for(let x=640;x<2400;x+=180) ctx.fillRect(x,806,54,7); // ceiling lights base
+    ctx.fillStyle='rgba(255,214,140,0.85)'; for(let x=640;x<2400;x+=180) ctx.fillRect(x+8,807,38,3);
+  }
 
   // building facades
   for(const f of FACADES){
@@ -962,12 +1050,21 @@ function drawWorld(s, dt){
   for(let i=0;i<5;i++){ ctx.fillRect(2452, 706+i*2, 16, 1); }
   ctx.save(); ctx.translate(2620,688); ctx.fillStyle='#ffb3ba'; ctx.font='bold 13px sans-serif'; ctx.textAlign='center';
   ctx.fillText('⚠ GAP', 0, 0); ctx.restore();
-  // subway rubble (breaker gate)
-  ctx.fillStyle='#3a4152';
-  ctx.beginPath(); ctx.moveTo(2286,1010); ctx.lineTo(2330,952); ctx.lineTo(2378,978); ctx.lineTo(2402,1010); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle='#0c0e14'; ctx.lineWidth=2;
-  ctx.beginPath(); ctx.moveTo(2330,952); ctx.lineTo(2344,982); ctx.lineTo(2336,1000); ctx.stroke();
-  ctx.fillStyle='#ffb3ba'; ctx.font='bold 11px sans-serif'; ctx.fillText('🧱 破砕弾が必要', 2296, 940);
+  // subway rubble (breaker gate): realized art fills the pile rect's width
+  // (2286..2402) with its bottom on the floor (1010); code-drawn pile as
+  // fallback. The gate label floats just above the pile either way.
+  let rubbleLabelY=940;
+  if(IMG.rubble.ok){
+    const rw=116, rh=rw*IMG.rubble.img.naturalHeight/IMG.rubble.img.naturalWidth;
+    ctx.drawImage(IMG.rubble.img, 2286, 1010-rh, rw, rh);
+    rubbleLabelY=1010-rh-8;
+  } else {
+    ctx.fillStyle='#3a4152';
+    ctx.beginPath(); ctx.moveTo(2286,1010); ctx.lineTo(2330,952); ctx.lineTo(2378,978); ctx.lineTo(2402,1010); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle='#0c0e14'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.moveTo(2330,952); ctx.lineTo(2344,982); ctx.lineTo(2336,1000); ctx.stroke();
+  }
+  ctx.fillStyle='#ffb3ba'; ctx.font='bold 11px sans-serif'; ctx.fillText('🧱 破砕弾が必要', 2296, rubbleLabelY);
   // platforms
   ctx.fillStyle='#33476b';
   for(const pl of PLATFORMS){ ctx.fillRect(pl.x,pl.y,pl.w,9); ctx.fillStyle='#5273ab'; ctx.fillRect(pl.x,pl.y,pl.w,3); ctx.fillStyle='#33476b'; }
@@ -980,8 +1077,10 @@ function drawWorld(s, dt){
     ctx.stroke();
     ctx.lineWidth=3;
   }
-  // props (AC units)
+  // props (AC units): realized crate art fills the prop rect (v0.3.3);
+  // code-drawn unit as fallback.
   for(const pr of PROPS){
+    if(IMG.crate.ok){ ctx.drawImage(IMG.crate.img, pr.x, pr.y, pr.w, pr.h); continue; }
     ctx.fillStyle='#39445e'; ctx.fillRect(pr.x,pr.y,pr.w,pr.h);
     ctx.fillStyle='#232c42'; ctx.fillRect(pr.x+6,pr.y+6,pr.w-12,12);
     ctx.strokeStyle='#59688c'; ctx.strokeRect(pr.x+6.5,pr.y+22.5,pr.w-13,14);
@@ -1039,8 +1138,8 @@ function drawWorld(s, dt){
     ctx.strokeStyle='#ff5f6e'; ctx.strokeRect(pk.x-11, pk.y-11, 22, 22);
     ctx.fillStyle='#ff5f6e'; ctx.fillRect(pk.x-3, pk.y-8, 6, 16); ctx.fillRect(pk.x-8, pk.y-3, 16, 6);
   }
-  // enemies
-  for(const e of s.enemies){ if(!e.alive) continue;
+  // enemies (corpses in their death state are drawn too, until they fade out)
+  for(const e of s.enemies){ if(!e.alive && !e.dead) continue;
     if(e.type==='agent') drawAgent(e); else drawSniper(e);
   }
   // sniper lasers
@@ -1133,9 +1232,6 @@ function toast(msg, ms){
   clearTimeout(toastTimer); toastTimer=setTimeout(()=>toastEl.style.opacity=0, ms||2400);
 }
 if(hadSave) $('start-prompt').textContent='TAP TO CONTINUE';
-$('controls-note').innerHTML='⌨ ←→ 移動／↑ ジャンプ／↓ しゃがむ・梯子／Shift ダッシュ／Z 射撃／M マップ<br>📱 左スティック：移動・しゃがむ／右ボタン：跳ぶ・撃つ（ボタンは能力の入手で増えます。スワイプ操作も可）';
-setTimeout(()=>{ $('controls-note').style.opacity=0; }, 14000);
-if('ontouchstart' in window) $('touch-hint').style.display='block';
 
 function syncHud(){
   let hp=''; for(let i=0;i<S.player.maxHp;i++) hp+= i<S.player.hp? '♥' : '<span class="off">♥</span>';
@@ -1501,7 +1597,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.2 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.3 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
