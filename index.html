@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.1)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.2)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -149,7 +149,7 @@
     <div class="panel">
       <h2>AREA 1 CLEAR — 脱出地点に到達</h2>
       <p id="clear-stats"></p>
-      <p>試作 v0.3.1 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
+      <p>試作 v0.3.2 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
       <button class="btn" id="btn-continue">▶ 探索を続ける</button>
       <button class="btn" id="btn-to-title">▶ タイトルへ戻る</button>
     </div>
@@ -158,7 +158,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.3.1</div>
+    <div id="version">prototype v0.3.2</div>
   </div>
 
   <pre id="testout"></pre>
@@ -173,7 +173,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.3.1
+   REDLINE AGENT — Backtrack Protocol  prototype v0.3.2
    Single-file Metroidvania slice: Area 1 "都会・夜"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -221,7 +221,7 @@ const LADDERS = [
 // Cars: cover + standable solids {x,y,w,h,color}
 const CARS = [
   {x:640,  y:616, w:230, h:84, c:'#5a6f8f'}, {x:1220, y:616, w:230, h:84, c:'#7a4a4a'},
-  {x:2960, y:616, w:230, h:84, c:'#4f6152'}, {x:3220, y:616, w:230, h:84, c:'#6b5a7a'},
+  {x:2960, y:616, w:230, h:84, c:'#4f6152'}, {x:3480, y:616, w:230, h:84, c:'#6b5a7a'},
   {x:3730, y:616, w:230, h:84, c:'#546a86'}, {x:4500, y:616, w:230, h:84, c:'#77684a'},
 ];
 // Cover props on roofs (AC units) — block shots geometrically
@@ -690,7 +690,7 @@ loadArt('sniper','assets/sniper.png');
 loadArt('car','assets/car.png');
 loadArt('pod','assets/pod.png');
 loadArt('facade','assets/facade.jpg');
-// Rei walk/run animation frames, cut from generated video (v0.3.1). Each set
+// Rei walk/run animation frames, cut from generated video (v0.3.2). Each set
 // shares one canvas size; if ANY frame of a set fails, that set is not used
 // and drawRei falls back to the standing rei.png for it.
 for(let i=0;i<8;i++){
@@ -733,7 +733,7 @@ function drawRei(p){
   const feet=p.y+(p.crouch?P_H_CROUCH:P_H), cx=p.x+P_W/2;
   if(IMG.rei.ok){
     // realized sprite: ~2x hitbox height, feet on the hitbox bottom. Pose =
-    // standing rei.png, or video-cut walk/run frames (v0.3.1): dash -> run set,
+    // standing rei.png, or video-cut walk/run frames (v0.3.2): dash -> run set,
     // ground movement -> walk set. A set is used only if all 8 frames loaded.
     // Frame index from walkT (advances ∝ ground speed, so feet stay synced):
     // walkT rate is |vx|*0.045/s -> at walk speed 272 that is ~12.2/s, so
@@ -917,7 +917,7 @@ function drawWorld(s, dt){
   // building facades
   for(const f of FACADES){
     if(IMG.facade.ok){
-      // realized wall texture (v0.3.1): clipped to the facade rect, stretched
+      // realized wall texture (v0.3.2): clipped to the facade rect, stretched
       // to fill (generic wall, stretching is fine), darkened to sit in the
       // scene grade; the roof slab below stays code-drawn so the playable
       // roof edge reads clearly.
@@ -992,7 +992,7 @@ function drawWorld(s, dt){
     ctx.fillStyle='rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(c.x+c.w/2, 702, c.w/2, 5, 0, 0, 7); ctx.fill();
     if(IMG.car.ok){
       // realized sprite: drawn to fill the car rect exactly (visual == collision,
-      // v0.3.1 enlarged cars); every other car flipped for variety.
+      // v0.3.2 enlarged cars); every other car flipped for variety.
       ctx.save(); ctx.translate(c.x+c.w/2, c.y+c.h); if(ci%2===1) ctx.scale(-1,1);
       ctx.drawImage(IMG.car.img, -c.w/2, -c.h, c.w, c.h);
       ctx.restore();
@@ -1370,7 +1370,7 @@ function runTests(){
     const er=enemyRect(sn), sx=er.x+13, sy=er.y+24;
     p.x=3120; p.crouch=true; p.y=700-P_H_CROUCH;
     ok('T3a crouched behind car = covered', playerCovered(s,sx,sy)===true);
-    // v0.3.1: x=2950 now overlaps the enlarged car (2960..3190); the open
+    // v0.3.2: x=2950 now overlaps the enlarged car (2960..3190); the open
     // street west of it (street resumes at 2760) is the exposed spot.
     p.crouch=false; p.x=2830; p.y=700-P_H;
     ok('T3b standing in open street = exposed', playerCovered(s,sx,sy)===false);
@@ -1396,7 +1396,7 @@ function runTests(){
     ok('T5b street->roof ladder exists', hasLadderToRoof);
   }
   // T6: standing exposed in a sniper zone takes damage (laser warning -> shot)
-  // v0.3.1: the enlarged cars (2960..3190 + 3220..3450, h=84) now cover EVERY
+  // v0.3.2: the enlarged cars (2960..3190 + 3220..3450, h=84) now cover EVERY
   // street-level spot in s1's zone (verified by scanning playerCovered across
   // the zone), so the exposure check uses s2's rooftop zone instead (B3 roof,
   // same mechanic). The old street spot x=2950 also overlapped the wider car.
@@ -1427,7 +1427,7 @@ function runTests(){
     const downOk=Math.abs((p.y+pH(p))-1010)<4;
     const up=baseInp(); up.up=true;
     for(let i=0;i<200;i++) stepWorld(s, up, DT);
-    // v0.3.1: the hatch exit (x=1394) now has the enlarged car (1220..1450,
+    // v0.3.2: the hatch exit (x=1394) now has the enlarged car (1220..1450,
     // top=616) parked over it, so the player surfaces ONTO the car roof
     // (feet=616) instead of the street (700). Round trip itself unchanged.
     ok('T9 hatch: street -> subway -> street', downOk && Math.abs((p.y+pH(p))-616)<4 && Math.round(p.x)===1394,
@@ -1501,7 +1501,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.1 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.2 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
