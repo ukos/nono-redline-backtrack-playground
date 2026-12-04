@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.5.2)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.5.3)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -154,7 +154,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.5.2</div>
+    <div id="version">prototype v0.5.3</div>
   </div>
 
   <pre id="testout"></pre>
@@ -169,7 +169,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.5.2
+   REDLINE AGENT — Backtrack Protocol  prototype v0.5.3
    Single-file Metroidvania slice: Areas 1–2 "都会・夜／ジャングル"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -952,7 +952,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=052';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=053';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -1100,7 +1100,7 @@ function drawRei(p){
     } else if(p.landT>0 && p.onGround && Math.abs(p.vx)<=20 && !p.crouch && !p.climb && IMG['rei-crouch'].ok){
       rec=IMG['rei-crouch']; anchor=0.301; H=68; anim=true; // landing dip
     } else if(Math.abs(p.vx)>20 && p.onGround && !p.climb && !p.crouch && artSetOkN('rei-walk-',16)){
-      rec=IMG['rei-walk-'+widx]; anchor=0.342; H=97; anim=true;  // walk canvas head-axis anchor
+      rec=IMG['rei-walk-'+widx]; anchor=0.342; H=92; anim=true;  // walk canvas head-axis anchor
     }
     const W=H*rec.img.naturalWidth/rec.img.naturalHeight;
     ctx.save(); ctx.translate(cx, feet); ctx.scale(noFlip?1:p.face,1);
@@ -1368,7 +1368,7 @@ function drawWorld(s, dt){
     ctx.beginPath(); ctx.moveTo(wx-3,slab.roof-58); ctx.lineTo(wx+47,slab.roof-58); ctx.lineTo(wx+22,slab.roof-76); ctx.closePath(); ctx.fill();
     ctx.fillRect(wx+6, slab.roof-18, 5, 18); ctx.fillRect(wx+33, slab.roof-18, 5, 18);
   }
-  // ---- Area 2 jungle geometry: painted art (v0.5.2 — the user asked
+  // ---- Area 2 jungle geometry: painted art (v0.5.3 — the user asked
   // for objects as pictures, not flat code-drawn slabs). Every art path
   // falls back to the old flat fills if its image failed to load. ----
   const tileImg=(img,x,y,w,h,size)=>{
@@ -1826,7 +1826,7 @@ function resetPad(){
   stickReset(); resetJumpBtn(); resetShootBtn(); resetDashBtn();
   pad.jumpEdge=false; pad.dashEdge=false;
 }
-// Safety nets for lost pointer releases (v0.5.2): iOS Safari can drop a
+// Safety nets for lost pointer releases (v0.5.3): iOS Safari can drop a
 // pointerup/pointercancel pair entirely — a long-press callout or a
 // system gesture steals the touch — leaving the stick "locked" with its
 // last tilt applied while new touches are rejected (stickPid stays set).
@@ -1894,7 +1894,7 @@ function frame(now){
       clearOpen=true; syncPad();
       const sec=Math.round(S.t);
       $('clear-title').textContent='AREA 2 CLEAR — 傍受小屋に到達';
-      $('clear-note').textContent='試作 v0.5.2 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
+      $('clear-note').textContent='試作 v0.5.3 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
       $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ 壁蹴り取得済み';
       $('clear-wrap').style.display='flex';
     }
@@ -2447,7 +2447,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.5.2 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.5.3 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
