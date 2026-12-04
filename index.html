@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.6.0)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.6.1)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -154,7 +154,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.6.0</div>
+    <div id="version">prototype v0.6.1</div>
   </div>
 
   <pre id="testout"></pre>
@@ -169,7 +169,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.6.0
+   REDLINE AGENT — Backtrack Protocol  prototype v0.6.1
    Single-file Metroidvania slice: Areas 1–2 "都会・夜／ジャングル"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -629,12 +629,12 @@ function enemyRect(e){ return {x:e.x-13, y:e.floorY-54, w:26, h:54}; }
 // the body rigidly around the chest ground contact, capped at
 // +-25 degrees; the muzzle rides the same rotation.
 const PRONE_AIM=[
-  {key:'rei-prone-dn', sel:-0.20, ang: 0.09, mx:69, my:23},
-  {key:'rei-prone-lv', sel: 0.01, ang: 0.01, mx:69, my:18},
-  {key:'rei-prone-u1', sel: 0.75, ang: 0.75, mx:69, my:48},
-  {key:'rei-prone-u2', sel: 1.16, ang: 1.16, mx:58, my:61},
+  {key:'rei-prone-dn', sel:-0.20, ang: 0.05, mx:49, my:20},
+  {key:'rei-prone-lv', sel: 0.01, ang: 0.01, mx:49, my:18},
+  {key:'rei-prone-u1', sel: 0.60, ang: 0.60, mx:49, my:34},
+  {key:'rei-prone-u2', sel: 1.05, ang: 1.05, mx:45, my:54},
 ];
-const PRONE_PIV_OFF=31; // chest contact ahead of centre (mirrors drawRei's pivot)
+const PRONE_PIV_OFF=21; // chest contact ahead of centre (mirrors drawRei's pivot)
 function proneFrame(p){
   if(!p.aimLock) return PRONE_AIM[1];
   let best=PRONE_AIM[0], bd=1e9;
@@ -656,8 +656,8 @@ function muzzlePos(p){
     }
     return {x:cx+p.face*f.mx, y:feet-f.my};
   }
-  if(p.crouch) return {x:cx+p.face*39, y:feet-48};
-  return {x:cx+p.face*38, y:feet-88};
+  if(p.crouch) return {x:cx+p.face*44, y:feet-46};
+  return {x:cx+p.face*43, y:feet-90};
 }
 // Free-ray shot used by the lock-aim: step along the direction until a
 // solid or an enemy rect stops the ray. Shared by the real shot and
@@ -984,7 +984,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=060';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=061';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -999,7 +999,7 @@ loadArt('jungle-bg','assets/jungle-bg.jpg');
 loadArt('jungle-mid','assets/jungle-mid.jpg');
 loadArt('rei-wall','assets/rei-wall.png');
 loadArt('rei-prone','assets/rei-prone.png');
-// Prone aim frames (v0.6.0): level / head-down / up-mid / up-high,
+// Prone aim frames (v0.6.1): level / head-down / up-mid / up-high,
 // cut from the prone-sweep segment of the motion-chain video; one
 // shared canvas, measured angles + muzzles in PRONE_AIM below.
 loadArt('rei-prone-lv','assets/rei-prone-lv.png');
@@ -1016,7 +1016,7 @@ loadArt('rock','assets/rock.png');
 // Rei walk/run animation frames, cut from generated video. Each set
 // shares one canvas size; if ANY frame of a set fails, that set is not used
 // and drawRei falls back to the standing rei.png for it.
-// Rei's art: from v0.6.0 the ground poses (stand / walk / run /
+// Rei's art: from v0.6.1 the ground poses (stand / walk / run /
 // crouch / prone set) come from ONE motion-chain video plus its
 // stand-walk-run companion, so the whole set shares one style;
 // the walk set is 20 frames, the run set is 8.
@@ -1114,7 +1114,7 @@ function drawRei(p){
     // (measured meta); each falls back to the standing pose (crouch then
     // keeps its 0.78 squash) when its art failed to load.
     let H=104.9;
-    let rec=IMG.rei, anchor=0.351, anim=false, noFlip=false, proneRot=0;
+    let rec=IMG.rei, anchor=0.318, anim=false, noFlip=false, proneRot=0;
     const aidx=Math.floor(p.walkT*0.75)%8;      // run set: 8 frames
     const widx=Math.floor(p.walkT*1.875)%20;    // walk set: 20 frames, same cycle length
     if(p.dashT>0 && artSetOk('rei-run-')){
@@ -1137,14 +1137,14 @@ function drawRei(p){
       // angle rocks it around the chest contact (see below).
       const pf=proneFrame(p);
       rec=(IMG[pf.key] && IMG[pf.key].ok)?IMG[pf.key]:IMG['rei-prone-lv'];
-      anchor=0.187; H=62; anim=true;
+      anchor=0.214; H=56; anim=true;
       proneRot = p.aimLock ? proneResid(p) : 0;
     } else if(p.crouch && p.onGround && IMG['rei-crouch'].ok){
-      rec=IMG['rei-crouch']; anchor=0.332; H=63; anim=true; // kneeling crouch pose, NO squash
+      rec=IMG['rei-crouch']; anchor=0.321; H=64; anim=true; // kneeling crouch pose, NO squash
     } else if(p.landT>0 && p.onGround && Math.abs(p.vx)<=20 && !p.crouch && !p.climb && IMG['rei-crouch'].ok){
-      rec=IMG['rei-crouch']; anchor=0.332; H=63; anim=true; // landing dip
+      rec=IMG['rei-crouch']; anchor=0.321; H=64; anim=true; // landing dip
     } else if(Math.abs(p.vx)>20 && p.onGround && !p.climb && !p.crouch && artSetOkN('rei-walk-',20)){
-      rec=IMG['rei-walk-'+widx]; anchor=0.442; H=106.7; anim=true;  // walk canvas head-axis anchor
+      rec=IMG['rei-walk-'+widx]; anchor=0.438; H=106.7; anim=true;  // walk canvas head-axis anchor
     }
     const W=H*rec.img.naturalWidth/rec.img.naturalHeight;
     ctx.save(); ctx.translate(cx, feet); ctx.scale(noFlip?1:p.face,1);
@@ -1163,7 +1163,7 @@ function drawRei(p){
     if(!anim && p.muzzleT>0){ // flash at the standing art's rifle tip (x-frac 0.991, y-frac 0.163);
       // skipped on anim frames (tip sits elsewhere per pose) — the shot tracer still shows.
       ctx.fillStyle='rgba(255,210,120,0.95)';
-      ctx.beginPath(); ctx.arc(0.640*W, -0.837*H, 6, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(0.679*W, -0.862*H, 6, 0, 7); ctx.fill();
     }
     ctx.restore();
     if(p.dashT>0){ // dash streaks
@@ -1419,7 +1419,7 @@ function drawWorld(s, dt){
     ctx.beginPath(); ctx.moveTo(wx-3,slab.roof-58); ctx.lineTo(wx+47,slab.roof-58); ctx.lineTo(wx+22,slab.roof-76); ctx.closePath(); ctx.fill();
     ctx.fillRect(wx+6, slab.roof-18, 5, 18); ctx.fillRect(wx+33, slab.roof-18, 5, 18);
   }
-  // ---- Area 2 jungle geometry: painted art (v0.6.0 — the user asked
+  // ---- Area 2 jungle geometry: painted art (v0.6.1 — the user asked
   // for objects as pictures, not flat code-drawn slabs). Every art path
   // falls back to the old flat fills if its image failed to load. ----
   const tileImg=(img,x,y,w,h,size)=>{
@@ -1877,7 +1877,7 @@ function resetPad(){
   stickReset(); resetJumpBtn(); resetShootBtn(); resetDashBtn();
   pad.jumpEdge=false; pad.dashEdge=false;
 }
-// Safety nets for lost pointer releases (v0.6.0): iOS Safari can drop a
+// Safety nets for lost pointer releases (v0.6.1): iOS Safari can drop a
 // pointerup/pointercancel pair entirely — a long-press callout or a
 // system gesture steals the touch — leaving the stick "locked" with its
 // last tilt applied while new touches are rejected (stickPid stays set).
@@ -1945,7 +1945,7 @@ function frame(now){
       clearOpen=true; syncPad();
       const sec=Math.round(S.t);
       $('clear-title').textContent='AREA 2 CLEAR — 傍受小屋に到達';
-      $('clear-note').textContent='試作 v0.6.0 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
+      $('clear-note').textContent='試作 v0.6.1 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
       $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ 壁蹴り取得済み';
       $('clear-wrap').style.display='flex';
     }
@@ -2509,7 +2509,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.6.0 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.6.1 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
