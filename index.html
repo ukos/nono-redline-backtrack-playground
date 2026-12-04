@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.14)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.4.0)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -107,6 +107,7 @@
     <div class="left">
       <div class="hp" id="hp"></div>
       <div><span class="chip area" id="area-name">AREA 1 — 都会・夜</span></div>
+      <div><span class="chip" id="squall-note" style="display:none">スコール — 移動速度低下</span></div>
     </div>
     <div class="right">
       <div>
@@ -128,10 +129,11 @@
 
   <div class="panel-wrap" id="map-wrap">
     <div class="panel">
-      <h2>MAP — AREA 1「都会・夜」</h2>
+      <h2>MAP — AREA 1・2「都会・夜／ジャングル」</h2>
       <canvas id="mapcanvas" width="520" height="176"></canvas>
       <div id="gate-list"></div>
       <p style="margin-top:12px">操作：←→／AD 移動、上／W ジャンプ、下／S しゃがむ・降りる、Shift／X ダッシュ、Z／J 射撃、M マップ。梯子は上下キー。車の陰（しゃがむ／密着）がスナイパーのレーザーを遮ります。</p>
+      <p id="help-wallkick" style="display:none">壁蹴り（軽量装備）：空中で壁に張り付きながらジャンプを繰り返すと、壁を蹴って登れます。</p>
       <button class="btn" id="btn-map-close">▶ マップを閉じる</button>
       <button class="btn danger" id="btn-reset">⚠ セーブデータを削除して最初から</button>
     </div>
@@ -139,9 +141,9 @@
 
   <div class="panel-wrap" id="clear-wrap">
     <div class="panel">
-      <h2>AREA 1 CLEAR — 脱出地点に到達</h2>
+      <h2 id="clear-title">AREA 1 CLEAR — 脱出地点に到達</h2>
       <p id="clear-stats"></p>
-      <p>試作 v0.3.14 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
+      <p id="clear-note">エリア2「ジャングル」へは、街路を西へ進むと行けます。</p>
       <button class="btn" id="btn-continue">▶ 探索を続ける</button>
       <button class="btn" id="btn-to-title">▶ タイトルへ戻る</button>
     </div>
@@ -150,7 +152,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.3.14</div>
+    <div id="version">prototype v0.4.0</div>
   </div>
 
   <pre id="testout"></pre>
@@ -165,19 +167,36 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.3.14
-   Single-file Metroidvania slice: Area 1 "都会・夜"
+   REDLINE AGENT — Backtrack Protocol  prototype v0.4.0
+   Single-file Metroidvania slice: Areas 1–2 "都会・夜／ジャングル"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
    ===================================================================== */
 
 /* ---------------- World data ---------------- */
-const WORLD_W = 5280, WORLD_H = 1080;
-const ROOM_W = 480, ROOM_H = 270, ROOM_COLS = 11, ROOM_ROWS = 4;
+const WORLD_W = 5280, WORLD_H = 1080, WORLD_MIN_X = -2640;
+const ROOM_W = 480, ROOM_H = 270, ROOM_COLS = 17, ROOM_ROWS = 4, MAP_OFF_X = 2640;
 const SAVE_KEY = 'redline-backtrack-save-v1';
 
 // Solid slabs: roofs, grounds, walls. {x,y,w,h}
 const SOLIDS = [
+  // ---- Area 2: jungle (x -2640..-80), floor top y700 ----
+  // jungle floor (gaps: border ravine -560..-300, gear-cave shaft -1560..-1460)
+  {x:-2640, y:700, w:1080, h:90}, {x:-1460, y:700, w:900, h:90},
+  {x:-300, y:700, w:220, h:90},
+  // border ravine pit (floor y1010; west wall is sheer — no way west without dash)
+  {x:-600, y:700, w:40, h:340}, {x:-300, y:700, w:40, h:340},
+  {x:-700, y:1010, w:540, h:70},
+  // gear cave: shaft walls + cave floor (the only exit is wall-kicking up the shaft)
+  {x:-1590, y:700, w:30, h:310}, {x:-1460, y:700, w:30, h:310},
+  {x:-1730, y:790, w:30, h:220}, {x:-1330, y:790, w:30, h:220},
+  {x:-1700, y:1010, w:370, h:70},
+  // big-tree chimney: trunk (west) + rock (east), the 96px gap between them
+  // is the chimney. The rock is split into two pieces with a walk-through
+  // passage between them (y562..626; its floor is the lower base's top at
+  // y626, a 74px step up from the ground). The trunk runs full height
+  // y290..700; the chimney floor is y700.
+  {x:-2480, y:290, w:54, h:410}, {x:-2330, y:290, w:44, h:272}, {x:-2330, y:626, w:44, h:74},
   // street ground (gap 2480..2760 is the dash gate chasm)
   {x:-80, y:700, w:1520, h:90}, {x:1560, y:700, w:920, h:90},
   {x:2760, y:700, w:2600, h:90},
@@ -195,12 +214,22 @@ const SOLIDS = [
   {x:3350, y:420, w:700, h:26},           // B4 (sniper perch)
   {x:4400, y:460, w:500, h:26},           // B5
   // world edge walls
-  {x:-80, y:0, w:40, h:1080}, {x:5280, y:0, w:40, h:1080},
+  {x:-2680, y:0, w:40, h:1080}, {x:5280, y:0, w:40, h:1080},
 ];
 // One-way platforms {x,y,w}
 const PLATFORMS = [
   {x:4180, y:580, w:180}, {x:2560, y:560, w:150},
   {x:940, y:560, w:120}, {x:3060, y:600, w:140},
+  // Area 2: ravine escape ledges (east pit wall only — back up to the east bank)
+  {x:-300, y:880, w:110}, {x:-260, y:790, w:100},
+  // Area 2: listening-post canopy (one-way, so the chimney top can be
+  // entered from below and dropped through from above)
+  {x:-2560, y:290, w:380},
+  // Area 2: mid canopy platforms (optional high routes)
+  {x:-1200, y:540, w:180}, {x:-1750, y:430, w:190}, {x:-980, y:430, w:140},
+  // Area 2: canopy shortcut back east (one-way descent to the street)
+  {x:-2180, y:330, w:220}, {x:-1800, y:360, w:220}, {x:-1420, y:390, w:220},
+  {x:-1040, y:420, w:220}, {x:-660, y:460, w:220},
 ];
 // Ladders {x,y,w,h} (y = top)
 const LADDERS = [
@@ -220,12 +249,16 @@ const CARS = [
 const PROPS = [
   {x:1180, y:386, w:56, h:44}, {x:1980, y:356, w:56, h:44},
   {x:3880, y:376, w:56, h:44}, {x:4620, y:416, w:56, h:44},
+  // Area 2: rock cover (standable, shot-blocking)
+  {x:-1080, y:656, w:64, h:44}, {x:-1980, y:616, w:72, h:84}, {x:-760, y:656, w:64, h:44},
 ];
 const ALL_SOLIDS = SOLIDS.concat(CARS, PROPS);
 
 const SAFEHOUSE = {x:120, y:644, w:170, h:56};
 const EXTRACTION = {x:4980, y:644, w:240, h:56};
 const DASH_ITEM = {x:1900, y:342, w:28, h:28};   // on B3 roof (top=400), west of the AC prop
+const WALL_ITEM = {x:-1524, y:952, w:28, h:28};   // gear cave floor (top=1010), under the shaft
+const LISTENING_POST = {x:-2540, y:234, w:340, h:56};   // on the canopy (top=290), Area 2 goal
 
 const ENEMY_DEFS = [
   {id:'a1', type:'agent',  x:1150, minX:1040, maxX:1360, floorY:700},
@@ -234,11 +267,15 @@ const ENEMY_DEFS = [
   {id:'a4', type:'agent',  x:4450, minX:4340, maxX:4720, floorY:700},
   {id:'s1', type:'sniper', x:3368, floorY:420, zone:{x0:2900, x1:3345, levelY:700}},
   {id:'s2', type:'sniper', x:1420, floorY:430, zone:{x0:1760, x1:2380, levelY:400}},
+  {id:'a5', type:'agent',  x:-1175, minX:-1250, maxX:-1100, floorY:700},
+  {id:'a6', type:'agent',  x:-2125, minX:-2240, maxX:-2010, floorY:700},
+  {id:'s3', type:'sniper', x:-1655, floorY:430, zone:{x0:-1900, x1:-1560, levelY:700}},
 ];
 const GATES = [
-  {id:'dash',    name:'⚡ ダッシュゲート（長い溝）', col:5, row:2, need:'DASH'},
-  {id:'laser',   name:'🔴 スナイパーのレーザーゲート', col:6, row:2, need:'SNIPER撃破'},
-  {id:'breaker', name:'🧱 瓦礫の壁（地下鉄・東）', col:4, row:3, need:'破砕弾（今後の能力）'},
+  {id:'dash',    name:'⚡ ダッシュゲート（長い溝）', col:11, row:2, need:'DASH'},
+  {id:'laser',   name:'🔴 スナイパーのレーザーゲート', col:12, row:2, need:'SNIPER撃破'},
+  {id:'breaker', name:'🧱 瓦礫の壁（地下鉄・東）', col:10, row:3, need:'破砕弾（今後の能力）'},
+  {id:'shaft',   name:'🕳 装備ケーブの縦穴（ジャングル）', col:2, row:2, need:'壁蹴り'},
 ];
 const PICKUPS = [
   {id:'hp1', x:4660, y:418, taken:false},   // B5 roof
@@ -258,8 +295,8 @@ function createState(){
     player:{ x:200, y:644, vx:0, vy:0, face:1, onGround:false, crouch:false,
              climb:false, dashT:0, dashCd:0, dashDir:1, hp:5, maxHp:5,
              invulnT:0, shootCd:0, dropT:0, walkT:0, climbT:0, muzzleT:0, landT:0, dead:false,
-             coyote:0, jumpBuf:0, jumpCut:false },
-    dash:false, cleared:false, kills:0,
+             coyote:0, jumpBuf:0, jumpCut:false, wallDir:0, wallT:9, wallSliding:false, wallLockT:0 },
+    dash:false, wallkick:false, cleared:false, cleared2:false, kills:0, squallT:0, squall:false,
     enemies: ENEMY_DEFS.map(d=>({ ...d, hp:1, alive:true, dir:-1, aimT:0, fireT:0, warnT:0, walkT:0,
                                   moving:true, dead:false, deathT:0, deathPattern:null })),
     bullets:[], tracers:[],
@@ -268,14 +305,14 @@ function createState(){
   };
 }
 function serialize(s){
-  return { dash:s.dash, cleared:s.cleared, kills:s.kills,
+  return { dash:s.dash, wallkick:s.wallkick, cleared:s.cleared, cleared2:s.cleared2, kills:s.kills,
     deadSnipers: s.enemies.filter(e=>e.type==='sniper'&&!e.alive).map(e=>e.id),
     explored:s.explored, gatesSeen:s.gatesSeen,
     pickupsTaken: s.pickups.filter(p=>p.taken).map(p=>p.id) };
 }
 function applySave(s, d){
   if(!d) return s;
-  s.dash = !!d.dash; s.cleared = !!d.cleared; s.kills = d.kills||0;
+  s.dash = !!d.dash; s.wallkick = !!d.wallkick; s.cleared = !!d.cleared; s.cleared2 = !!d.cleared2; s.kills = d.kills||0;
   s.explored = d.explored||{}; s.gatesSeen = d.gatesSeen||{};
   (d.deadSnipers||[]).forEach(id=>{ const e=s.enemies.find(e=>e.id===id); if(e) e.alive=false; });
   (d.pickupsTaken||[]).forEach(id=>{ const p=s.pickups.find(p=>p.id===id); if(p) p.taken=true; });
@@ -285,6 +322,7 @@ function gateStatus(s, id){
   if(id==='dash')    return s.dash ? 'open' : 'locked';
   if(id==='laser')   { const sn=s.enemies.find(e=>e.id==='s1'); return (sn&&!sn.alive) ? 'open' : 'locked'; }
   if(id==='breaker') return 'future';
+  if(id==='shaft')   return s.wallkick ? 'open' : 'locked';
   return 'locked';
 }
 
@@ -331,6 +369,11 @@ function stepPlayer(s, inp, dt){
   p.shootCd=Math.max(0,p.shootCd-dt); p.dashCd=Math.max(0,p.dashCd-dt);
   p.invulnT=Math.max(0,p.invulnT-dt); p.dropT=Math.max(0,p.dropT-dt);
   p.muzzleT=Math.max(0,p.muzzleT-dt);
+  // Wall-contact bookkeeping (ability 2): wallT counts up from the last
+  // airborne wall contact (recorded during X integration below); grounded
+  // steps clear the contact, and wallLockT is the wall-jump momentum window.
+  p.wallT=(p.wallT||0)+dt; p.wallLockT=Math.max(0,(p.wallLockT||0)-dt);
+  if(p.onGround){ p.wallDir=0; p.wallT=9; p.wallSliding=false; }
   // Input assists: a jump press is buffered for JUMPBUF_T seconds;
   // coyote time refreshes while grounded (p.onGround here is last step's
   // result) and decays in the air. All input sources (keyboard / swipe /
@@ -381,20 +424,26 @@ function stepPlayer(s, inp, dt){
   }
 
   // horizontal movement
+  // Squall (Area 2 weather): while the squall phase of the 30s cycle is
+  // active and the player is in the jungle, ground run speed is x0.75.
+  // Air control is unaffected (only the ground target/excess use runSpd).
+  const runSpd = (s.squallT>=24 && (p.x+P_W/2)<-80) ? RUN*0.75 : RUN;
   let target=0;
   if(!p.crouch || !p.onGround){
-    if(inp.left) target-=RUN;
-    if(inp.right) target+=RUN;
+    if(inp.left) target-=runSpd;
+    if(inp.right) target+=runSpd;
   }
-  if(inp.left) p.face=-1; else if(inp.right) p.face=1;
+  if(p.wallLockT<=0){ if(inp.left) p.face=-1; else if(inp.right) p.face=1; }
   const accel = p.onGround?2600:2000;
-  if(p.dashT>0){
+  if(p.wallLockT>0){
+    if(p.dashT>0) p.dashT-=dt; // wall-jump momentum window: input can't override vx
+  } else if(p.dashT>0){
     p.dashT-=dt; p.vx=p.dashDir*DASH_SPEED;
-  } else if(Math.abs(p.vx)>RUN && (target===0 || Math.sign(target)===Math.sign(p.vx))){
-    // Dash momentum is never clamped: only the excess over RUN
+  } else if(Math.abs(p.vx)>runSpd && (target===0 || Math.sign(target)===Math.sign(p.vx))){
+    // Dash momentum is never clamped: only the excess over run speed
     // bleeds off, at 300 px/s^2, until normal control takes over.
     const d=300*dt;
-    p.vx -= Math.sign(p.vx)*Math.min(Math.abs(p.vx)-RUN, d);
+    p.vx -= Math.sign(p.vx)*Math.min(Math.abs(p.vx)-runSpd, d);
   } else if(target!==0){
     p.vx += Math.sign(target-p.vx)*Math.min(Math.abs(target-p.vx), accel*dt);
   } else if(p.onGround){
@@ -422,6 +471,13 @@ function stepPlayer(s, inp, dt){
   // untouched, so jumping out of a dash keeps the dash momentum.
   const onOneWay = p.onGround && PLATFORMS.some(pl=> Math.abs((p.y+(p.crouch?P_H_CROUCH:P_H))-pl.y)<2 && p.x+P_W>pl.x && p.x<pl.x+pl.w)
                    && !ALL_SOLIDS.some(sol=> Math.abs((p.y+(p.crouch?P_H_CROUCH:P_H))-sol.y)<2 && p.x+P_W>sol.x && p.x<sol.x+sol.w);
+  // wall jump (ability 2): fires from a slide, or within 0.10s of the last
+  // wall contact, consuming the jump buffer like a ground jump. The arc is
+  // fixed (exempt from the jump cut) so repeated kicks can gain height.
+  if(s.wallkick && p.jumpBuf>0 && !p.onGround && p.wallDir!==0 && (p.wallSliding || p.wallT<0.10)){
+    p.vy=-JUMP*0.92; p.vx=-p.wallDir*RUN*1.15; p.face=-p.wallDir;
+    p.wallLockT=0.12; p.jumpBuf=0; p.jumpCut=true; p.wallSliding=false; p.coyote=0;
+  }
   if(p.jumpBuf>0 && (p.onGround || p.coyote>0)){
     if(inp.down && onOneWay){ p.dropT=0.25; p.onGround=false; p.y+=2; p.jumpBuf=0; }
     else { p.vy=-JUMP; p.onGround=false; p.coyote=0; p.jumpBuf=0; p.jumpCut=false; }
@@ -458,11 +514,20 @@ function stepPlayer(s, inp, dt){
   }
   for(const sol of ALL_SOLIDS){
     if(rectsOverlap(r,sol)){
-      if(p.vx>0) p.x=sol.x-P_W; else if(p.vx<0) p.x=sol.x+sol.w;
+      // record airborne wall contact for the wall slide / wall jump
+      if(p.vx>0){ p.x=sol.x-P_W; if(!p.onGround){ p.wallDir=1; p.wallT=0; } }
+      else if(p.vx<0){ p.x=sol.x+sol.w; if(!p.onGround){ p.wallDir=-1; p.wallT=0; } }
       p.vx=0; r=playerRect(p);
     }
   }
-  p.x=Math.max(-30, Math.min(WORLD_W-P_W, p.x));
+  p.x=Math.max(WORLD_MIN_X+10, Math.min(WORLD_W-P_W, p.x));
+  // wall slide (ability 2): holding toward a freshly contacted wall caps
+  // the fall at 120 px/s. Recomputed every airborne step from the contact
+  // recorded during X integration; the jump check above reads the value
+  // this step leaves behind (one step of grace, matching wallT's window).
+  p.wallSliding = !!(s.wallkick && !p.onGround && p.wallDir!==0 && p.wallT<0.05 &&
+    ((p.wallDir<0 && inp.left) || (p.wallDir>0 && inp.right)));
+  if(p.wallSliding && p.vy>120) p.vy=120;
   // integrate Y
   const prevFeet = feetBefore, prevTop = p.y;
   const vyImpact = p.vy, wasGround = p.onGround; // captured before collision zeroes vy
@@ -559,6 +624,7 @@ function damagePlayer(s, kx){
 function respawn(s){
   const p=s.player;
   p.x=200; p.y=644; p.vx=0; p.vy=0; p.hp=p.maxHp; p.dead=false; p.climb=false; p.invulnT=1.5;
+  p.wallDir=0; p.wallT=9; p.wallSliding=false; p.wallLockT=0;
   // regular agents revive; snipers stay dead (spec §6)
   for(const e of s.enemies) if(e.type==='agent'){ e.alive=true; e.hp=1; e.x=ENEMY_DEFS.find(d=>d.id===e.id).x; e.aimT=0; e.fireT=0;
     e.dead=false; e.deathT=0; e.deathPattern=null; e.moving=true; }
@@ -652,6 +718,8 @@ function pointSegDist(px,py,x1,y1,x2,y2){
 /* ---------------- World step (zones, items, save triggers) ---------------- */
 function stepWorld(s, inp, dt){
   s.t+=dt;
+  // squall cycle (Area 2 weather): 24s calm -> 6s squall, repeating
+  s.squallT=(s.squallT+dt)%30; s.squall = s.squallT>=24;
   const p=s.player;
   p.landT=Math.max(0,(p.landT||0)-dt); // landing-dip timer (set in stepPlayer)
   stepPlayer(s, inp, dt);
@@ -661,6 +729,8 @@ function stepWorld(s, inp, dt){
 
   // dash pickup
   if(!s.dash && rectsOverlap(playerRect(p), DASH_ITEM)){ s.dash=true; s.justGotDash=true; }
+  // wall-kick pickup (gear cave)
+  if(!s.wallkick && rectsOverlap(playerRect(p), WALL_ITEM)){ s.wallkick=true; s.justGotWallkick=true; s.dirty=true; }
   // hp pickups
   for(const pk of s.pickups){
     if(!pk.taken && Math.abs(p.x+P_W/2-pk.x)<30 && Math.abs(p.y+pH(p)-pk.y-14)<70){
@@ -668,22 +738,26 @@ function stepWorld(s, inp, dt){
     }
   }
   // explored rooms
-  const col=Math.max(0,Math.min(ROOM_COLS-1, Math.floor((p.x+P_W/2)/ROOM_W)));
+  const col=Math.max(0,Math.min(ROOM_COLS-1, Math.floor((p.x+P_W/2+MAP_OFF_X)/ROOM_W)));
   const row=Math.max(0,Math.min(ROOM_ROWS-1, Math.floor((p.y+20)/ROOM_H)));
   s.explored[col+','+row]=true;
   // gate discovery
   if(p.x>2100 && p.y>540 && p.y<810) s.gatesSeen.dash=true;
   if(p.x>2700 && p.y>540 && p.y<810) s.gatesSeen.laser=true;
   if(p.x>2050 && p.y>810) s.gatesSeen.breaker=true;
+  if(p.x>-1800 && p.x<-1200 && p.y>540) s.gatesSeen.shaft=true;
   if(s.dash) s.gatesSeen.dash=true;
+  if(s.wallkick) s.gatesSeen.shaft=true;
   const s1=s.enemies.find(e=>e.id==='s1'); if(s1 && !s1.alive) s.gatesSeen.laser=true;
   // safe house: heal + save flag
   const inSafe = rectsOverlap(playerRect(p), SAFEHOUSE);
   s.inSafeHouse = inSafe;
   if(inSafe && (p.hp<p.maxHp || s.dirty)){ p.hp=p.maxHp; s.justSaved=true; }
-  if(s.dash || (s1&&!s1.alive) || s.cleared) s.dirty=true;
+  if(s.dash || s.wallkick || (s1&&!s1.alive) || s.cleared || s.cleared2) s.dirty=true;
   // extraction
   if(!s.cleared && rectsOverlap(playerRect(p), EXTRACTION)){ s.cleared=true; s.justCleared=true; s.dirty=true; }
+  // listening post (Area 2 clear)
+  if(!s.cleared2 && rectsOverlap(playerRect(p), LISTENING_POST)){ s.cleared2=true; s.justCleared2=true; s.dirty=true; }
   // fell out of world (safety net)
   if(p.y>WORLD_H+160){ p.hp=0; p.dead=true; respawn(s); s.justRespawned=true; }
 }
@@ -789,7 +863,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=042';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=043';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -800,6 +874,9 @@ loadArt('car','assets/car.png');
 loadArt('pod','assets/pod.png');
 loadArt('facade','assets/facade.jpg');
 loadArt('subway','assets/subway.jpg');
+loadArt('jungle-bg','assets/jungle-bg.jpg');
+loadArt('jungle-mid','assets/jungle-mid.jpg');
+loadArt('rei-wall','assets/rei-wall.png');
 loadArt('rubble','assets/rubble.png');
 loadArt('crate','assets/crate.png');
 // Rei walk/run animation frames, cut from generated video. Each set
@@ -852,11 +929,40 @@ function drawRain(dt){
   }
   ctx.stroke();
 }
+/* squall streaks (Area 2): faster, more slanted rain while a squall is on */
+const squallDrops=[]; for(let i=0;i<70;i++) squallDrops.push({x:Math.random()*1400,y:Math.random()*700,s:900+Math.random()*500,l:16+Math.random()*12});
+function drawSquall(dt){
+  ctx.strokeStyle='rgba(180,215,240,0.40)'; ctx.lineWidth=1.4; ctx.beginPath();
+  for(const r of squallDrops){
+    r.y+=r.s*dt; r.x-=r.s*0.45*dt;
+    if(r.y>VH+20){ r.y=-20; r.x=Math.random()*(VW+300); }
+    if(r.x<-20) r.x+=VW+60;
+    ctx.moveTo(r.x,r.y); ctx.lineTo(r.x-r.l*0.45, r.y+r.l);
+  }
+  ctx.stroke();
+}
 
 /* --- character drawing --- */
 function drawRei(p){
   const feet=p.y+(p.crouch?P_H_CROUCH:P_H), cx=p.x+P_W/2;
   if(IMG.rei.ok){
+    if(p.wallSliding && !p.onGround && IMG['rei-wall'].ok){
+      // wall-slide pose (drawH 122): the art faces RIGHT with its
+      // wall-contact edge at its LEFT. wallDir=-1 (wall on her left):
+      // unflipped, the art's left edge on the hitbox's left edge;
+      // wallDir=+1: flipped, the art's right edge on the hitbox's right
+      // edge. Bottom on the feet either way. If the art failed to load
+      // this branch is skipped and the airborne branch below draws the
+      // fall pose instead.
+      const recW=IMG['rei-wall'], WH=122;
+      const WW=WH*recW.img.naturalWidth/recW.img.naturalHeight;
+      ctx.save(); ctx.translate(cx, feet);
+      if(p.invulnT>0 && Math.floor(p.invulnT*14)%2===0) ctx.globalAlpha=0.35;
+      if(p.wallDir>0) ctx.scale(-1,1);
+      ctx.drawImage(recW.img, -P_W/2, -WH, WW, WH);
+      ctx.restore();
+      return;
+    }
     // realized sprite: ~2x hitbox height, feet on the hitbox bottom. Pose =
     // standing rei.png, or video-cut walk/run frames: dash -> run set,
     // ground movement -> walk set. A set is used only if ALL its frames
@@ -1058,7 +1164,7 @@ function drawSniper(e){
 let camX=0, camY=120;
 function drawWorld(s, dt){
   const p=s.player, pcx=p.x+P_W/2, pcy=p.y+28;
-  const tx=Math.max(0,Math.min(WORLD_W-VW, pcx-VW/2 + p.face*46));
+  const tx=Math.max(WORLD_MIN_X,Math.min(WORLD_W-VW, pcx-VW/2 + p.face*46));
   const ty=Math.max(0,Math.min(WORLD_H-VH, pcy-VH*0.58));
   camX+=(tx-camX)*Math.min(1,dt*6); camY+=(ty-camY)*Math.min(1,dt*6);
 
@@ -1067,15 +1173,29 @@ function drawWorld(s, dt){
   sky.addColorStop(0,'#060a18'); sky.addColorStop(0.55,'#0a1226'); sky.addColorStop(1,'#0d1526');
   ctx.fillStyle=sky; ctx.fillRect(0,0,VW,VH);
   if(IMG.bg.ok){
-    // realized backdrop: tiled horizontally, parallax 0.3, scaled taller than
-    // the view so vertical camera drift never exposes an edge; darkened so the
-    // level geometry stays readable on top of the painterly image.
-    const par=0.3, ih=VH*1.16, iw=ih*IMG.bg.img.naturalWidth/IMG.bg.img.naturalHeight;
-    const off=-((camX*par)%iw);
-    let by=-(ih-VH)*0.5 - camY*par*0.35;
-    by=Math.max(-(ih-VH), Math.min(0, by));
+    // realized backdrops, split at the region border (world x=-80): the
+    // city photo east of it; west of it the jungle far layer (parallax
+    // 0.3) plus the jungle mid layer (parallax 0.55). Each texture is
+    // tiled only over its region's screen span, so the two regions meet
+    // exactly at the border. Scaled taller than the view so vertical
+    // camera drift never exposes an edge; darkened so the level geometry
+    // stays readable on top of the painterly images.
+    const borderVX=-80-camX;
+    const drawSpan=(rec, par, x0, x1)=>{
+      if(!rec.ok || x1<=x0) return;
+      const ih=VH*1.16, iw=ih*rec.img.naturalWidth/rec.img.naturalHeight;
+      const off=-((camX*par)%iw);
+      let by=-(ih-VH)*0.5 - camY*par*0.35;
+      by=Math.max(-(ih-VH), Math.min(0, by));
+      ctx.save(); ctx.scale(SCALE,SCALE);
+      ctx.beginPath(); ctx.rect(x0,0,x1-x0,VH); ctx.clip();
+      for(let x=off-iw;x<VW+iw;x+=iw) ctx.drawImage(rec.img, x, by, iw, ih);
+      ctx.restore();
+    };
+    drawSpan(IMG.bg, 0.3, Math.max(0,borderVX), VW);
+    drawSpan(IMG['jungle-bg'], 0.3, 0, Math.min(VW,borderVX));
+    drawSpan(IMG['jungle-mid'], 0.55, 0, Math.min(VW,borderVX));
     ctx.save(); ctx.scale(SCALE,SCALE);
-    for(let x=off-iw;x<VW+iw;x+=iw) ctx.drawImage(IMG.bg.img, x, by, iw, ih);
     ctx.fillStyle='rgba(5,9,18,0.38)'; ctx.fillRect(0,0,VW,VH);
     ctx.restore();
   } else {
@@ -1147,8 +1267,66 @@ function drawWorld(s, dt){
     ctx.beginPath(); ctx.moveTo(wx-3,slab.roof-58); ctx.lineTo(wx+47,slab.roof-58); ctx.lineTo(wx+22,slab.roof-76); ctx.closePath(); ctx.fill();
     ctx.fillRect(wx+6, slab.roof-18, 5, 18); ctx.fillRect(wx+33, slab.roof-18, 5, 18);
   }
+  // ---- Area 2 jungle geometry (code-drawn, dark mossy earth palette) ----
+  for(const r of SOLIDS){
+    if(r.x+r.w/2 >= -80) continue;
+    if(r.x===-2480){ // big-tree trunk: bark
+      ctx.fillStyle='#3d2c1c'; ctx.fillRect(r.x,r.y,r.w,r.h);
+      ctx.fillStyle='#543d26'; ctx.fillRect(r.x+6,r.y,7,r.h); ctx.fillRect(r.x+r.w-13,r.y,6,r.h);
+      continue;
+    }
+    if(r.x===-2330){ // chimney rock: stone
+      ctx.fillStyle='#4a4a52'; ctx.fillRect(r.x,r.y,r.w,r.h);
+      ctx.fillStyle='#5d5d68'; ctx.fillRect(r.x,r.y,r.w,8);
+      continue;
+    }
+    // earth: dark mossy body, moss top edge, faint wet sheen
+    ctx.fillStyle='#1c2617'; ctx.fillRect(r.x,r.y,r.w,r.h);
+    ctx.fillStyle='#55793c'; ctx.fillRect(r.x,r.y,r.w,5);
+    ctx.fillStyle='rgba(170,225,140,0.06)'; ctx.fillRect(r.x,r.y+8,r.w,10);
+  }
+  // jungle one-way platforms: mossy branches
+  for(const pl of PLATFORMS){
+    if(pl.x >= -80) continue;
+    ctx.fillStyle='#2e2418'; ctx.fillRect(pl.x,pl.y,pl.w,9);
+    ctx.fillStyle='#5d8440'; ctx.fillRect(pl.x,pl.y,pl.w,3);
+  }
+  // jungle rock props
+  for(const pr of PROPS){
+    if(pr.x >= -80) continue;
+    ctx.fillStyle='#55555f'; ctx.beginPath();
+    ctx.moveTo(pr.x, pr.y+pr.h); ctx.lineTo(pr.x+pr.w*0.15, pr.y+pr.h*0.3);
+    ctx.lineTo(pr.x+pr.w*0.5, pr.y); ctx.lineTo(pr.x+pr.w*0.85, pr.y+pr.h*0.25);
+    ctx.lineTo(pr.x+pr.w, pr.y+pr.h); ctx.closePath(); ctx.fill();
+    ctx.fillStyle='rgba(190,220,150,0.20)'; ctx.fillRect(pr.x+pr.w*0.3, pr.y+4, pr.w*0.4, 4); // moss cap
+  }
+  // listening post: zone marker + hut on the canopy
+  ctx.fillStyle='rgba(80,200,160,0.10)'; ctx.fillRect(LISTENING_POST.x, LISTENING_POST.y-90, LISTENING_POST.w, LISTENING_POST.h+90);
+  ctx.strokeStyle='#4fd8a8'; ctx.lineWidth=2; ctx.strokeRect(LISTENING_POST.x, LISTENING_POST.y, LISTENING_POST.w, LISTENING_POST.h);
+  ctx.fillStyle='#2a1f13'; ctx.fillRect(-2484, 216, 238, 74);            // hut body
+  ctx.fillStyle='#3a2b18'; ctx.beginPath();                              // roof
+  ctx.moveTo(-2500,216); ctx.lineTo(-2230,216); ctx.lineTo(-2262,196); ctx.lineTo(-2468,196); ctx.closePath(); ctx.fill();
+  ctx.fillStyle='#ffca7a'; ctx.fillRect(-2408, 240, 26, 22);             // lit window
+  ctx.strokeStyle='#8a97ad'; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.moveTo(-2300,196); ctx.lineTo(-2300,158); ctx.stroke(); // antenna mast
+  ctx.fillStyle='#ff5560'; ctx.beginPath(); ctx.arc(-2300,154,3,0,7); ctx.fill();
+  ctx.fillStyle='#a9e8cf'; ctx.font='bold 13px sans-serif'; ctx.fillText('📡 傍受小屋', -2436, LISTENING_POST.y+24);
+  // wall-kick item (gear cave), mirroring the dash item's presentation
+  if(!s.wallkick){
+    const bobW=Math.sin(s.t*3+1)*4;
+    ctx.fillStyle='#1d2a44'; ctx.fillRect(WALL_ITEM.x-8, WALL_ITEM.y+50, 44, 8);
+    ctx.save(); ctx.translate(WALL_ITEM.x+14, WALL_ITEM.y+12+bobW);
+    ctx.shadowColor='#7df0c8'; ctx.shadowBlur=16;
+    ctx.strokeStyle='#7df0c8'; ctx.lineWidth=3;
+    ctx.beginPath(); ctx.moveTo(8,-12); ctx.lineTo(8,12); ctx.stroke();              // wall
+    ctx.beginPath(); ctx.moveTo(-12,8); ctx.lineTo(2,-2); ctx.lineTo(-8,-10); ctx.stroke(); // bounce arrow
+    ctx.restore();
+    ctx.fillStyle='#b9ffe9'; ctx.font='bold 11px sans-serif'; ctx.textAlign='center';
+    ctx.fillText('軽量装備', WALL_ITEM.x+14, WALL_ITEM.y-16); ctx.textAlign='left';
+  }
   // solids (grounds/walls)
   for(const r of SOLIDS){
+    if(r.x+r.w/2 < -80) continue; // jungle solids drawn in the pass above
     if(r.h>=70 && r.w>300){ // ground slabs
       ctx.fillStyle='#151c2c'; ctx.fillRect(r.x,r.y,r.w,r.h);
       ctx.fillStyle='#41598a'; ctx.fillRect(r.x,r.y,r.w,5);
@@ -1177,7 +1355,7 @@ function drawWorld(s, dt){
   ctx.fillStyle='#ffb3ba'; ctx.font='bold 11px sans-serif'; ctx.fillText('🧱 破砕弾が必要', 2296, rubbleLabelY);
   // platforms
   ctx.fillStyle='#33476b';
-  for(const pl of PLATFORMS){ ctx.fillRect(pl.x,pl.y,pl.w,9); ctx.fillStyle='#5273ab'; ctx.fillRect(pl.x,pl.y,pl.w,3); ctx.fillStyle='#33476b'; }
+  for(const pl of PLATFORMS){ if(pl.x<-80) continue; ctx.fillRect(pl.x,pl.y,pl.w,9); ctx.fillStyle='#5273ab'; ctx.fillRect(pl.x,pl.y,pl.w,3); ctx.fillStyle='#33476b'; }
   // ladders
   ctx.strokeStyle='#7d8db0'; ctx.lineWidth=3;
   for(const l of LADDERS){
@@ -1190,6 +1368,7 @@ function drawWorld(s, dt){
   // props (AC units): realized crate art fills the prop rect;
   // code-drawn unit as fallback.
   for(const pr of PROPS){
+    if(pr.x<-80) continue; // jungle rocks drawn in the jungle pass
     if(IMG.crate.ok){ ctx.drawImage(IMG.crate.img, pr.x, pr.y, pr.w, pr.h); continue; }
     ctx.fillStyle='#39445e'; ctx.fillRect(pr.x,pr.y,pr.w,pr.h);
     ctx.fillStyle='#232c42'; ctx.fillRect(pr.x+6,pr.y+6,pr.w-12,12);
@@ -1278,6 +1457,7 @@ function drawWorld(s, dt){
   ctx.restore(); // world space end
 
   drawRain(dt);
+  if(s.squall && (p.x+P_W/2)<-80) drawSquall(dt);
   // vignette
   const vg=ctx.createRadialGradient(VW/2,VH/2,VH*0.45, VW/2,VH/2, VH*0.95);
   vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(0,0,0,0.42)');
@@ -1302,6 +1482,8 @@ function drawMap(s){
   }
   mctx.fillStyle='#8fa5c9'; mctx.font='10px sans-serif';
   mctx.fillText('屋上', 6, 14); mctx.fillText('街路', 6, 14+cellH*2); mctx.fillText('地下鉄', 6, 14+cellH*3);
+  mctx.fillStyle='#7fae7a'; mctx.fillText('AREA 2 — ジャングル', 34, ch-6);
+  mctx.fillStyle='#8fa5c9'; mctx.fillText('AREA 1 — 都会・夜', 330, ch-6);
   // gate pins
   for(const g of GATES){
     if(!s.gatesSeen[g.id]) continue;
@@ -1313,7 +1495,7 @@ function drawMap(s){
     mctx.fillText(st==='open'?'✓':'!', x, y+4); mctx.textAlign='left';
   }
   // player
-  const p=s.player, px=(p.x+P_W/2)/ROOM_W*cellW, py=(p.y+20)/ROOM_H*cellH;
+  const p=s.player, px=(p.x+P_W/2+MAP_OFF_X)/ROOM_W*cellW, py=(p.y+20)/ROOM_H*cellH;
   mctx.fillStyle='#7df0c8'; mctx.beginPath(); mctx.arc(px,py,4.4,0,7); mctx.fill();
   mctx.strokeStyle='rgba(125,240,200,0.6)'; mctx.beginPath(); mctx.arc(px,py,8+Math.sin(performance.now()/240)*2,0,7); mctx.stroke();
   // gate list (DOM)
@@ -1343,11 +1525,17 @@ function toast(msg, ms){
 }
 if(hadSave) $('start-prompt').textContent='TAP TO CONTINUE';
 
+let lastArea=null, lastSquall=null;
 function syncHud(){
   let hp=''; for(let i=0;i<S.player.maxHp;i++) hp+= i<S.player.hp? '♥' : '<span class="off">♥</span>';
   $('hp').innerHTML=hp;
   // Ability buttons are shown only once the ability is acquired (more buttons arrive with later abilities)
   $('btn-dash').style.display = S.dash? 'block':'none';
+  // area label + squall caption (updated only on change)
+  const inJungle = S.player.x+P_W/2 < -80;
+  if(inJungle!==lastArea){ lastArea=inJungle; $('area-name').textContent = inJungle? 'AREA 2 — ジャングル' : 'AREA 1 — 都会・夜'; }
+  const sq = inJungle && S.squall;
+  if(sq!==lastSquall){ lastSquall=sq; $('squall-note').style.display = sq? 'inline-block':'none'; }
 }
 let padShown=null;
 function syncPad(){
@@ -1373,7 +1561,7 @@ $('title').addEventListener('pointerdown', startGame);
 $('btn-continue').addEventListener('click', ()=>{ clearOpen=false; $('clear-wrap').style.display='none'; syncPad(); });
 $('btn-to-title').addEventListener('click', ()=>{ clearOpen=false; $('clear-wrap').style.display='none';
   started=false; $('hud').style.display='none'; $('title').style.display='flex'; syncPad(); });
-function openMap(){ mapOpen=true; $('map-wrap').style.display='flex'; drawMap(S); syncPad(); }
+function openMap(){ mapOpen=true; $('map-wrap').style.display='flex'; $('help-wallkick').style.display = S.wallkick? 'block':'none'; drawMap(S); syncPad(); }
 function closeMap(){ mapOpen=false; $('map-wrap').style.display='none'; syncPad(); }
 $('btn-map').addEventListener('click', ()=>{ if(started) openMap(); });
 $('btn-map-close').addEventListener('click', closeMap);
@@ -1512,6 +1700,7 @@ function frame(now){
     // dash pulse needs the flick direction even if no hold: temporarily set facing via input
     stepWorld(S, inp, dt);
     if(S.justGotDash){ S.justGotDash=false; S.dirty=true; toast('⚡ DASH BOOST 取得！ — Shift／左右フリックでダッシュ', 3400); }
+    if(S.justGotWallkick){ S.justGotWallkick=false; S.dirty=true; toast('👢 軽量装備 取得！ — 壁に張り付いてジャンプを繰り返すと壁蹴りで登れる', 3400); }
     if(S.justHealed){ S.justHealed=false; toast('✚ 回復した', 1400); }
     if(S.justSaved){
       S.justSaved=false; storageSave(S); S.dirty=false;
@@ -1522,7 +1711,18 @@ function frame(now){
       S.justCleared=false; storageSave(S);
       clearOpen=true; syncPad();
       const sec=Math.round(S.t);
+      $('clear-title').textContent='AREA 1 CLEAR — 脱出地点に到達';
+      $('clear-note').textContent='エリア2「ジャングル」へは、街路を西へ進むと行けます。';
       $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ ダッシュ取得済み';
+      $('clear-wrap').style.display='flex';
+    }
+    if(S.justCleared2){
+      S.justCleared2=false; storageSave(S);
+      clearOpen=true; syncPad();
+      const sec=Math.round(S.t);
+      $('clear-title').textContent='AREA 2 CLEAR — 傍受小屋に到達';
+      $('clear-note').textContent='試作 v0.4.0 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
+      $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ 壁蹴り取得済み';
       $('clear-wrap').style.display='flex';
     }
     if(S.dirty && S.inSafeHouse) storageSave(S);
@@ -1858,16 +2058,127 @@ function runTests(){
        tUp>0 && tUp<=0.13 && tStop>0 && tStop<=0.13,
        'tUp='+tUp.toFixed(3)+' tStop='+tStop.toFixed(3));
   }
+  // T38: wall slide (ability 2) — falling along the gear-cave shaft's east
+  // wall while holding toward it caps vy at 120 and sets wallSliding;
+  // without the gear there is no slide and the fall is uncapped.
+  {
+    const run=(wk)=>{
+      const s=createState(); s.wallkick=wk; const p=s.player;
+      p.x=-1460-P_W; p.y=800; p.vy=0; p.onGround=false; // inside the shaft, at the east wall
+      let maxVy=0, sawSlide=false;
+      const inp=baseInp(); inp.right=true;
+      for(let i=0;i<50;i++){
+        stepWorld(s, inp, DT);
+        if(!p.onGround){ if(p.vy>maxVy) maxVy=p.vy; if(p.wallSliding) sawSlide=true; }
+      }
+      return {maxVy, sawSlide};
+    };
+    const a=run(true);
+    ok('T38a wall slide caps fall speed at 120 (with wallkick)', a.sawSlide && a.maxVy<=120.01, 'maxVy='+a.maxVy.toFixed(1));
+    const b=run(false);
+    ok('T38b no slide without wallkick (fall uncapped)', !b.sawSlide && b.maxVy>200, 'maxVy='+b.maxVy.toFixed(1));
+  }
+  // T39: wall jump — from a slide on the shaft's east wall, jumping gives
+  // upward velocity and horizontal velocity AWAY from the wall.
+  {
+    const s=createState(); s.wallkick=true; const p=s.player;
+    p.x=-1460-P_W; p.y=800; p.vy=0; p.onGround=false;
+    const hold=baseInp(); hold.right=true; hold.jumpHeld=true;
+    for(let i=0;i<12;i++) stepWorld(s, hold, DT);
+    const sliding=p.wallSliding;
+    const inp=baseInp(); inp.right=true; inp.jumpHeld=true; inp.jumpPressed=true;
+    stepWorld(s, inp, DT);
+    ok('T39 wall jump: vy<0 and vx away from wall', sliding && p.vy<=-500 && p.vx<=-300 && p.wallLockT>0,
+       'vy='+Math.round(p.vy)+' vx='+Math.round(p.vx)+' sliding='+sliding);
+  }
+  // T40: scripted wall-kick climb up the gear-cave shaft (the only exit):
+  // from the cave floor (feet 1010) to the street (feet 700).
+  {
+    const s=createState(); s.wallkick=true; const p=s.player;
+    p.x=-1523; p.y=1010-P_H; p.onGround=true;
+    let climbed=false;
+    for(let i=0;i<1800 && !climbed;i++){
+      const inp=baseInp(); inp.jumpHeld=true;
+      if(p.wallSliding){ inp.jumpPressed=true; if(p.wallDir<0) inp.left=true; else inp.right=true; }
+      else if(!p.onGround){ if(p.vx<-10) inp.left=true; else if(p.vx>10) inp.right=true; else if(p.wallDir<0) inp.left=true; else inp.right=true; }
+      else { inp.jumpPressed=true; inp.right=true; } // hop off the cave floor toward the east wall
+      stepWorld(s, inp, DT);
+      if(p.onGround && (p.y+pH(p))<=710) climbed=true;
+    }
+    ok('T40 wall-kick climb: cave floor -> street via the shaft', climbed, 'feet='+(p.y+pH(p))+' x='+Math.round(p.x));
+  }
+  // T41: border ravine — a no-dash jump from the east bank falls into the
+  // pit; a dash-jump crosses to the west bank.
+  {
+    const run=(dash)=>{
+      const s=createState(); s.dash=dash; const p=s.player;
+      p.x=-240; p.y=700-P_H; p.onGround=true;
+      let acted=false, outcome=null;
+      for(let i=0;i<400 && !outcome;i++){
+        const inp=baseInp(); inp.left=true; inp.jumpHeld=true;
+        // jump from the bank at full run, triggered before the edge —
+        // the same pilot convention as T1/T2 on Area 1's chasm
+        if(!acted && p.x<=-200){ inp.jumpPressed=true; if(dash) inp.dashPressed=true; acted=true; }
+        stepWorld(s, inp, DT);
+        if(p.onGround && (p.y+pH(p))===1010) outcome='pit';
+        else if(p.onGround && (p.y+pH(p))===700 && p.x<-640) outcome='west';
+      }
+      return {outcome, x:p.x, feet:p.y+pH(p)};
+    };
+    const a=run(false);
+    ok('T41a no-dash jump falls into the ravine pit', a.outcome==='pit', 'x='+Math.round(a.x)+' feet='+a.feet);
+    const b=run(true);
+    ok('T41b dash-jump crosses the ravine to the west bank', b.outcome==='west', 'x='+Math.round(b.x)+' feet='+b.feet);
+  }
+  // T42: squall — ground run speed in the jungle is x0.75 during the
+  // squall phase (squallT>=24) of the 30s cycle; calm speed is full RUN.
+  {
+    const spd=(sq)=>{
+      const s=createState(); s.squallT=sq; const p=s.player;
+      p.x=-1000; p.y=700-P_H; p.onGround=true;
+      const inp=baseInp(); inp.right=true;
+      let v=0;
+      for(let i=0;i<90;i++){ stepWorld(s, inp, DT); if(p.onGround) v=p.vx; }
+      return v;
+    };
+    const calm=spd(0), storm=spd(25);
+    ok('T42 squall slows jungle ground run to 0.75x', Math.abs(calm-RUN)<1 && Math.abs(storm-RUN*0.75)<1,
+       'calm='+calm.toFixed(1)+' storm='+storm.toFixed(1));
+  }
+  // T43: scripted wall-kick climb INSIDE the big-tree chimney: enter the
+  // shaft between the trunk (east face -2426) and the rock (west face
+  // -2330) from its floor (feet 700) and kick up to the canopy (feet 290).
+  // The pilot mirrors T40's shaft pilot, plus recovery branches for the
+  // rock's walk-through passage (its floor, the base top at y626).
+  {
+    const s=createState(); s.wallkick=true; const p=s.player;
+    p.x=-2400; p.y=700-P_H; p.onGround=true;
+    let climbed=false;
+    for(let i=0;i<3600 && !climbed;i++){
+      const inp=baseInp(); inp.jumpHeld=true;
+      if(p.wallSliding){ inp.jumpPressed=true; if(p.wallDir<0) inp.left=true; else inp.right=true; }
+      else if(!p.onGround){
+        if(p.x>-2330) inp.left=true; // slipped out east through the passage: head back in
+        else if(p.vx<-10) inp.left=true; else if(p.vx>10) inp.right=true;
+        else if(p.wallDir<0) inp.left=true; else inp.right=true;
+      }
+      else if((p.y+pH(p))===626) inp.left=true; // on the passage base: walk back in (west)
+      else { inp.jumpPressed=true; inp.right=true; } // hop off the floor toward the rock
+      stepWorld(s, inp, DT);
+      if(p.onGround && (p.y+pH(p))<=290+56) climbed=true;
+    }
+    ok('T43 wall-kick climb inside the chimney: floor -> canopy', climbed, 'feet='+(p.y+pH(p))+' x='+Math.round(p.x));
+  }
   return {pass, fail, log};
 }
 const __host = (typeof window!=='undefined') ? window : globalThis;
 __host.__RL = { createState, stepWorld, stepPlayer, playerShoot, playerCovered, gateStatus,
-  serialize, applySave, runTests, applyPadInput, ENEMY_DEFS, LADDERS, DASH_ITEM };
+  serialize, applySave, runTests, applyPadInput, ENEMY_DEFS, LADDERS, DASH_ITEM, WALL_ITEM, LISTENING_POST };
 if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.14 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.4.0 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
