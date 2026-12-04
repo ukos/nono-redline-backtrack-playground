@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.9)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.10)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -141,7 +141,7 @@
     <div class="panel">
       <h2>AREA 1 CLEAR — 脱出地点に到達</h2>
       <p id="clear-stats"></p>
-      <p>試作 v0.3.9 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
+      <p>試作 v0.3.10 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
       <button class="btn" id="btn-continue">▶ 探索を続ける</button>
       <button class="btn" id="btn-to-title">▶ タイトルへ戻る</button>
     </div>
@@ -150,7 +150,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.3.9</div>
+    <div id="version">prototype v0.3.10</div>
   </div>
 
   <pre id="testout"></pre>
@@ -165,7 +165,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.3.9
+   REDLINE AGENT — Backtrack Protocol  prototype v0.3.10
    Single-file Metroidvania slice: Area 1 "都会・夜"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -212,9 +212,9 @@ const LADDERS = [
 ];
 // Cars: cover + standable solids {x,y,w,h,color}
 const CARS = [
-  {x:640,  y:616, w:230, h:84, c:'#5a6f8f'}, {x:1220, y:616, w:230, h:84, c:'#7a4a4a'},
-  {x:2960, y:616, w:230, h:84, c:'#4f6152'}, {x:3480, y:616, w:230, h:84, c:'#6b5a7a'},
-  {x:3730, y:616, w:230, h:84, c:'#546a86'}, {x:4500, y:616, w:230, h:84, c:'#77684a'},
+  {x:640,  y:582, w:250, h:118, c:'#5a6f8f'}, {x:1220, y:582, w:250, h:118, c:'#7a4a4a'},
+  {x:2960, y:582, w:250, h:118, c:'#4f6152'}, {x:3480, y:582, w:250, h:118, c:'#6b5a7a'},
+  {x:3730, y:582, w:250, h:118, c:'#546a86'}, {x:4500, y:582, w:250, h:118, c:'#77684a'},
 ];
 // Cover props on roofs (AC units) — block shots geometrically
 const PROPS = [
@@ -430,12 +430,12 @@ function stepPlayer(s, inp, dt){
   // once per jump (variable jump height)
   if(!inp.jumpHeld && !p.jumpCut && p.vy<-200){ p.vy*=0.5; p.jumpCut=true; }
 
-  // integrate X. Step-up: cars (84px) and roof props (44px) are
+  // integrate X. Step-up: cars (118px) and roof props (44px) are
   // solids, so plain ground walking bumped to a dead stop against them.
   // When grounded (p.onGround still holds last step's grounded state here —
   // the jump / drop-through branches above clear it, and the climb path
   // returned earlier) and blocked, lift onto the highest blocking top if it
-  // is at most 92px above the feet and the spot landed on is clear. Tall
+  // is at most 122px above the feet and the spot landed on is clear. Tall
   // walls never qualify: roof slabs are 200px+ above the street, and the
   // subway east wall (the real breaker blocker — the rubble pile itself is
   // decoration with no rect) tops out 220px above the subway floor, so the
@@ -447,7 +447,7 @@ function stepPlayer(s, inp, dt){
     const feetBottom=p.y+pH(p);
     let top=null;
     for(const sol of ALL_SOLIDS){
-      if(rectsOverlap(r,sol) && sol.y<feetBottom && feetBottom-sol.y<=92){
+      if(rectsOverlap(r,sol) && sol.y<feetBottom && feetBottom-sol.y<=122){
         if(top===null || sol.y<top) top=sol.y;
       }
     }
@@ -508,7 +508,20 @@ function playerShoot(s){
     if(losBlocked(mx,my,ecx,ecy,true)) continue;
     if(d<bestD){ bestD=d; best=e; }
   }
-  const endX = best? enemyRect(best).x+13 : mx+p.face*540;
+  // No target: stop the tracer at the first solid the horizontal ray from
+  // the muzzle meets (within the 540px range), so the shot line never
+  // visually pierces cars or walls it would actually hit.
+  let missX = mx+p.face*540;
+  if(!best){
+    let bestHitD=540;
+    for(const sol of ALL_SOLIDS){
+      if(my<=sol.y || my>=sol.y+sol.h) continue;
+      const edge = p.face>0 ? sol.x : sol.x+sol.w;
+      const d = (edge-mx)*p.face;
+      if(d>=0 && d<bestHitD){ bestHitD=d; missX=edge; }
+    }
+  }
+  const endX = best? enemyRect(best).x+13 : missX;
   const endY = best? enemyRect(best).y+27 : my;
   s.tracers.push({x1:mx,y1:my,x2:endX,y2:endY,t:0.06});
   if(best){ best.hp-=1; if(best.hp<=0){ best.alive=false; s.kills++; startDeath(best); } }
@@ -767,7 +780,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=039';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=040';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -1554,9 +1567,9 @@ function runTests(){
     const er=enemyRect(sn), sx=er.x+13, sy=er.y+24;
     p.x=3120; p.crouch=true; p.y=700-P_H_CROUCH;
     ok('T3a crouched behind car = covered', playerCovered(s,sx,sy)===true);
-    // v0.3.2: x=2950 now overlaps the enlarged car (2960..3190); the open
-    // street west of it (street resumes at 2760) is the exposed spot.
-    p.crouch=false; p.x=2830; p.y=700-P_H;
+    // v0.3.10: the taller van (2960..3210, top=582) now covers x=2830 as
+    // well; the nearest exposed spot west of it is x=2755 (2756+ covered).
+    p.crouch=false; p.x=2755; p.y=700-P_H;
     ok('T3b standing in open street = exposed', playerCovered(s,sx,sy)===false);
   }
   // T4: killing the gate sniper opens the laser gate; save roundtrip keeps it + dash
@@ -1611,10 +1624,10 @@ function runTests(){
     const downOk=Math.abs((p.y+pH(p))-1010)<4;
     const up=baseInp(); up.up=true;
     for(let i=0;i<200;i++) stepWorld(s, up, DT);
-    // v0.3.2: the hatch exit (x=1394) now has the enlarged car (1220..1450,
-    // top=616) parked over it, so the player surfaces ONTO the car roof
-    // (feet=616) instead of the street (700). Round trip itself unchanged.
-    ok('T9 hatch: street -> subway -> street', downOk && Math.abs((p.y+pH(p))-616)<4 && Math.round(p.x)===1394,
+    // v0.3.10: the hatch exit (x=1394) now has the van (1220..1470,
+    // top=582) parked over it, so the player surfaces ONTO the van roof
+    // (feet=582) instead of the street (700). Round trip itself unchanged.
+    ok('T9 hatch: street -> subway -> street', downOk && Math.abs((p.y+pH(p))-582)<4 && Math.round(p.x)===1394,
        'feet='+(p.y+pH(p))+' x='+Math.round(p.x));
   }
   // T10: pit escape via the west ladder
@@ -1691,24 +1704,25 @@ function runTests(){
     const d=padInp({stickX:0.2, stickY:0.9});
     ok('T13d down-dominant stick sets down', d.down===true && !d.right);
   }
-  // T14: step-up — walking right on the street into the car at x640 (top
-  // 616, 84px above the street) climbs onto its roof and keeps going,
+  // T14: step-up — walking right on the street into the van at x640 (top
+  // 582, 118px above the street) climbs onto its roof and keeps going,
   // without jumping and without ever being blocked permanently.
   {
     const s=createState(); const p=s.player; p.x=560; p.y=700-P_H; p.onGround=true;
     const inp=baseInp(); inp.right=true;
-    let onRoof=false, maxX=p.x;
+    let roofFrames=0, maxX=p.x;
     for(let i=0;i<200;i++){
       stepWorld(s, inp, DT);
       if(p.x>maxX) maxX=p.x;
-      if(Math.abs((p.y+pH(p))-616)<2) onRoof=true;
+      if(p.x>640 && p.x<890 && Math.abs((p.y+pH(p))-582)<2) roofFrames++;
     }
+    const onRoof = roofFrames>=30;
     ok('T14 step-up: ground walk steps onto car roof and keeps moving',
        onRoof && maxX>900, 'maxX='+Math.round(maxX)+' onRoof='+onRoof);
   }
   // T15: step-up must NOT cross the subway rubble gate. The pile is art
   // only; the blocker is the east wall (x2400, top y790 = 220px above the
-  // subway floor), far over the 92px step limit.
+  // subway floor), far over the 122px step limit.
   {
     const s=createState(); const p=s.player;
     s.enemies.find(e=>e.id==='a2').alive=false; // keep the patrol out of this check
@@ -1841,7 +1855,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.9 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.10 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
