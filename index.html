@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.4.3)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.4.4)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -39,7 +39,7 @@
   #pad { position:absolute; inset:0; z-index:6; display:none; pointer-events:none; }
   #stick { position:absolute; left:20px; bottom:20px; width:124px; height:124px; border-radius:50%;
     background:rgba(8,12,22,.45); border:2px solid rgba(190,205,235,.45);
-    pointer-events:auto; touch-action:none; }
+    pointer-events:auto; touch-action:none; -webkit-touch-callout:none; user-select:none; -webkit-user-select:none; }
   #stick-knob { position:absolute; left:50%; top:50%; width:54px; height:54px; margin:-27px 0 0 -27px;
     border-radius:50%; background:rgba(30,40,66,.72); border:2px solid rgba(210,222,248,.65);
     pointer-events:none; }
@@ -48,7 +48,7 @@
   .pbtn { position:absolute; width:64px; height:64px; border-radius:50%; padding:0;
     background:rgba(8,12,22,.55); border:2px solid rgba(190,205,235,.5); color:#e6ecf9;
     font-size:15px; letter-spacing:1px; white-space:nowrap; text-align:center; cursor:pointer;
-    pointer-events:auto; touch-action:none; font-family:inherit; }
+    pointer-events:auto; touch-action:none; font-family:inherit; -webkit-touch-callout:none; user-select:none; -webkit-user-select:none; }
   .pbtn.active { background:rgba(46,125,100,.65); border-color:rgba(125,240,200,.9); }
 
   #btn-jump { right:0; bottom:0; }
@@ -152,7 +152,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.4.3</div>
+    <div id="version">prototype v0.4.4</div>
   </div>
 
   <pre id="testout"></pre>
@@ -167,7 +167,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.4.3
+   REDLINE AGENT — Backtrack Protocol  prototype v0.4.4
    Single-file Metroidvania slice: Areas 1–2 "都会・夜／ジャングル"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -870,7 +870,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=046';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=047';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -1279,7 +1279,7 @@ function drawWorld(s, dt){
     ctx.beginPath(); ctx.moveTo(wx-3,slab.roof-58); ctx.lineTo(wx+47,slab.roof-58); ctx.lineTo(wx+22,slab.roof-76); ctx.closePath(); ctx.fill();
     ctx.fillRect(wx+6, slab.roof-18, 5, 18); ctx.fillRect(wx+33, slab.roof-18, 5, 18);
   }
-  // ---- Area 2 jungle geometry: painted art (v0.4.3 — the user asked
+  // ---- Area 2 jungle geometry: painted art (v0.4.4 — the user asked
   // for objects as pictures, not flat code-drawn slabs). Every art path
   // falls back to the old flat fills if its image failed to load. ----
   const tileImg=(img,x,y,w,h,size)=>{
@@ -1687,6 +1687,7 @@ stickEl.addEventListener('pointerdown', e=>{
 stickEl.addEventListener('pointermove', e=>{ if(e.pointerId===stickPid) stickMove(e); });
 stickEl.addEventListener('pointerup',     e=>{ if(e.pointerId===stickPid) stickReset(); });
 stickEl.addEventListener('pointercancel', e=>{ if(e.pointerId===stickPid) stickReset(); });
+stickEl.addEventListener('lostpointercapture', e=>{ if(e.pointerId===stickPid) stickReset(); });
 
 function bindPadButton(id, down, up){
   const el=$(id); const pids=new Set();
@@ -1701,16 +1702,28 @@ function bindPadButton(id, down, up){
   };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
+  el.addEventListener('lostpointercapture', end);
   el.addEventListener('contextmenu', e=>e.preventDefault());
   return ()=>{ pids.clear(); el.classList.remove('active'); if(up) up(); };
 }
 const resetJumpBtn = bindPadButton('btn-jump', ()=>{ pad.jump=true; pad.jumpEdge=true; }, ()=>{ pad.jump=false; });
 const resetShootBtn= bindPadButton('btn-shoot',()=>{ pad.shoot=true; }, ()=>{ pad.shoot=false; });
-bindPadButton('btn-dash', ()=>{ pad.dashEdge=true; }, null);
+const resetDashBtn = bindPadButton('btn-dash', ()=>{ pad.dashEdge=true; }, null);
 function resetPad(){
-  stickReset(); resetJumpBtn(); resetShootBtn();
+  stickReset(); resetJumpBtn(); resetShootBtn(); resetDashBtn();
   pad.jumpEdge=false; pad.dashEdge=false;
 }
+// Safety nets for lost pointer releases (v0.4.4): iOS Safari can drop a
+// pointerup/pointercancel pair entirely — a long-press callout or a
+// system gesture steals the touch — leaving the stick "locked" with its
+// last tilt applied while new touches are rejected (stickPid stays set).
+// The legacy touch events still fire reliably in those cases, so when
+// the last finger leaves the screen, force the pad back to neutral.
+// Blur / tab-hide get the same treatment. All resets are idempotent.
+document.addEventListener('touchend',    e=>{ if(e.touches.length===0) resetPad(); });
+document.addEventListener('touchcancel', e=>{ if(e.touches.length===0) resetPad(); });
+window.addEventListener('blur', resetPad);
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden) resetPad(); });
 
 function buildInput(){
   const inp={ left:false,right:false,up:false,down:false,
@@ -1768,7 +1781,7 @@ function frame(now){
       clearOpen=true; syncPad();
       const sec=Math.round(S.t);
       $('clear-title').textContent='AREA 2 CLEAR — 傍受小屋に到達';
-      $('clear-note').textContent='試作 v0.4.3 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
+      $('clear-note').textContent='試作 v0.4.4 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
       $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ 壁蹴り取得済み';
       $('clear-wrap').style.display='flex';
     }
@@ -2269,7 +2282,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.4.3 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.4.4 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
