@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.4.0)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.4.1)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -152,7 +152,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.4.0</div>
+    <div id="version">prototype v0.4.1</div>
   </div>
 
   <pre id="testout"></pre>
@@ -167,7 +167,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.4.0
+   REDLINE AGENT — Backtrack Protocol  prototype v0.4.1
    Single-file Metroidvania slice: Areas 1–2 "都会・夜／ジャングル"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -284,8 +284,8 @@ const PICKUPS = [
 
 /* ---------------- Physics constants ---------------- */
 const GRAV=1600, RUN=272, JUMP=580, DASH_SPEED=780, DASH_TIME=0.16, DASH_CD=0.55;
-// Game-feel assists (Metroid-style §10): coyote time / jump buffer.
-const COYOTE_T=0.10, JUMPBUF_T=0.12;
+// Game-feel assists (Metroid-style §10): coyote time / jump buffer / dash buffer.
+const COYOTE_T=0.10, JUMPBUF_T=0.12, DASHBUF_T=0.12;
 const P_W=26, P_H=56, P_H_CROUCH=36;
 
 /* ---------------- State ---------------- */
@@ -295,7 +295,7 @@ function createState(){
     player:{ x:200, y:644, vx:0, vy:0, face:1, onGround:false, crouch:false,
              climb:false, dashT:0, dashCd:0, dashDir:1, hp:5, maxHp:5,
              invulnT:0, shootCd:0, dropT:0, walkT:0, climbT:0, muzzleT:0, landT:0, dead:false,
-             coyote:0, jumpBuf:0, jumpCut:false, wallDir:0, wallT:9, wallSliding:false, wallLockT:0 },
+             coyote:0, jumpBuf:0, dashBuf:0, jumpCut:false, wallDir:0, wallT:9, wallSliding:false, wallLockT:0 },
     dash:false, wallkick:false, cleared:false, cleared2:false, kills:0, squallT:0, squall:false,
     enemies: ENEMY_DEFS.map(d=>({ ...d, hp:1, alive:true, dir:-1, aimT:0, fireT:0, warnT:0, walkT:0,
                                   moving:true, dead:false, deathT:0, deathPattern:null })),
@@ -378,7 +378,10 @@ function stepPlayer(s, inp, dt){
   // coyote time refreshes while grounded (p.onGround here is last step's
   // result) and decays in the air. All input sources (keyboard / swipe /
   // pad) feed the same inp.jumpPressed edge, so the buffer covers them all.
+  // A dash press is buffered the same way (DASHBUF_T); the dash trigger
+  // below is its only consumer and still gates on the live conditions.
   if(inp.jumpPressed) p.jumpBuf=JUMPBUF_T; else p.jumpBuf=Math.max(0,p.jumpBuf-dt);
+  if(inp.dashPressed) p.dashBuf=DASHBUF_T; else p.dashBuf=Math.max(0,p.dashBuf-dt);
   if(p.onGround){ p.coyote=COYOTE_T; p.jumpCut=false; }
   else p.coyote=Math.max(0,p.coyote-dt);
   const feetBefore = p.y + (p.crouch?P_H_CROUCH:P_H);
@@ -451,7 +454,8 @@ function stepPlayer(s, inp, dt){
   } else {
     const f=200*dt; p.vx = Math.abs(p.vx)<=f?0:p.vx-Math.sign(p.vx)*f; // gentle air decay, no input
   }
-  if(inp.dashPressed && s.dash && p.dashCd<=0 && p.dashT<=0){
+  if(p.dashBuf>0 && s.dash && p.dashCd<=0 && p.dashT<=0){
+    p.dashBuf=0;
     p.dashT=DASH_TIME; p.dashCd=DASH_CD;
     p.dashDir = inp.left?-1 : inp.right?1 : p.face; p.face=p.dashDir;
     p.vx=p.dashDir*DASH_SPEED;
@@ -863,7 +867,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=043';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=044';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -1721,7 +1725,7 @@ function frame(now){
       clearOpen=true; syncPad();
       const sec=Math.round(S.t);
       $('clear-title').textContent='AREA 2 CLEAR — 傍受小屋に到達';
-      $('clear-note').textContent='試作 v0.4.0 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
+      $('clear-note').textContent='試作 v0.4.1 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
       $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ 壁蹴り取得済み';
       $('clear-wrap').style.display='flex';
     }
@@ -2169,6 +2173,26 @@ function runTests(){
     }
     ok('T43 wall-kick climb inside the chimney: floor -> canopy', climbed, 'feet='+(p.y+pH(p))+' x='+Math.round(p.x));
   }
+  // T44: dash input buffer — a dash pressed slightly before the cooldown
+  // expires fires on the step the cooldown ends; a press that comes more
+  // than DASHBUF_T (0.12s) early is dropped and never fires.
+  {
+    const run=(cd)=>{
+      const s=createState(); s.dash=true; const p=s.player;
+      p.x=200; p.y=644; p.onGround=true; p.dashCd=cd;
+      let firedAt=-1;
+      for(let i=0;i<40;i++){
+        const inp=baseInp(); if(i===0) inp.dashPressed=true;
+        stepWorld(s, inp, DT);
+        if(p.dashT>0){ firedAt=i; break; }
+      }
+      return firedAt;
+    };
+    const a=run(0.05); // press 0.05s before cooldown end: inside the buffer window
+    ok('T44a dash pressed 0.05s before cooldown end fires buffered', a>=0, 'firedAt='+a);
+    const b=run(0.20); // press 0.20s early: buffer (0.12s) expires first
+    ok('T44b dash pressed 0.20s before cooldown end is dropped', b<0, 'firedAt='+b);
+  }
   return {pass, fail, log};
 }
 const __host = (typeof window!=='undefined') ? window : globalThis;
@@ -2178,7 +2202,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.4.0 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.4.1 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
