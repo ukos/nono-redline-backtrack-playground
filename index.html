@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.6.6)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.7.0)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -131,8 +131,8 @@
 
   <div class="panel-wrap" id="map-wrap">
     <div class="panel">
-      <h2>MAP — AREA 1・2「都会・夜／ジャングル」</h2>
-      <canvas id="mapcanvas" width="520" height="176"></canvas>
+      <h2>MAP — 全エリア</h2>
+      <canvas id="mapcanvas" width="520" height="264"></canvas>
       <div id="gate-list"></div>
       <p style="margin-top:12px">操作：←→／AD 移動、上／W ジャンプ、下／S しゃがむ・降りる、Shift／X ダッシュ、Z／J 射撃、M マップ。梯子は上下キー。車の陰（しゃがむ／密着）がスナイパーのレーザーを遮ります。下を押し続けると伏せ（最も低い姿勢）になり、這って移動できます。伏せ中は「ロック」ボタン（キー L）で射線モード：スティック上下（キー ↑↓）で撃つ角度を変えられます。</p>
       <p id="help-wallkick" style="display:none">壁蹴り（軽量装備）：空中で壁に張り付きながらジャンプを繰り返すと、壁を蹴って登れます。</p>
@@ -154,7 +154,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.6.6</div>
+    <div id="version">prototype v0.7.0</div>
   </div>
 
   <pre id="testout"></pre>
@@ -169,15 +169,15 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.6.6
+   REDLINE AGENT — Backtrack Protocol  prototype v0.7.0
    Single-file Metroidvania slice: Areas 1–2 "都会・夜／ジャングル"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
    ===================================================================== */
 
 /* ---------------- World data ---------------- */
-const WORLD_W = 5280, WORLD_H = 1080, WORLD_MIN_X = -2640;
-const ROOM_W = 480, ROOM_H = 270, ROOM_COLS = 17, ROOM_ROWS = 4, MAP_OFF_X = 2640;
+const WORLD_W = 23800, WORLD_H = 2980, WORLD_MIN_X = -2640;
+const ROOM_W = 480, ROOM_H = 270, ROOM_COLS = 56, ROOM_ROWS = 12, MAP_OFF_X = 2640;
 const SAVE_KEY = 'redline-backtrack-save-v1';
 
 // Solid slabs: roofs, grounds, walls. {x,y,w,h}
@@ -203,12 +203,14 @@ const SOLIDS = [
   {x:-80, y:700, w:1520, h:90}, {x:1560, y:700, w:920, h:90},
   {x:2760, y:700, w:2600, h:90},
   // pit walls + floor (below the gap)
-  {x:2440, y:700, w:40, h:340}, {x:2760, y:700, w:40, h:340},
+  {x:2440, y:700, w:40, h:200}, {x:2760, y:700, w:40, h:200},
   {x:2440, y:1010, w:360, h:70},
+  // vault room (Area 1 revisit, opens with the breaker round): floor + east wall
+  {x:2800, y:1010, w:460, h:70}, {x:3220, y:790, w:40, h:290},
   // subway floor + end walls (600..2400, floor top 1010, ceiling underside 800)
-  {x:560, y:1010, w:1880, h:70},
+  {x:560, y:1010, w:80, h:70}, {x:678, y:1010, w:1762, h:70},
   {x:560, y:790, w:40, h:290},            // west wall
-  {x:2400, y:790, w:40, h:290},           // east wall (behind rubble)
+  {x:2400, y:790, w:40, h:110},           // east wall upper (lower part is the crack block below)
   // rooftops (slabs)
   {x:240,  y:380, w:660, h:26},           // B1
   {x:1000, y:430, w:700, h:26},           // B2
@@ -216,7 +218,32 @@ const SOLIDS = [
   {x:3350, y:420, w:700, h:26},           // B4 (sniper perch)
   {x:4400, y:460, w:500, h:26},           // B5
   // world edge walls
-  {x:-2680, y:0, w:40, h:1080}, {x:5280, y:0, w:40, h:1080},
+  {x:-2680, y:0, w:40, h:2980}, {x:5280, y:0, w:40, h:1080}, {x:23800, y:0, w:40, h:2980},
+  // ---- under-city fill (Area 3/4 ceiling slab, y1080..1220; gap = entry shaft) ----
+  {x:-200, y:1080, w:808, h:140}, {x:718, y:1080, w:23322, h:140},
+  // ---- under-jungle earth + under-desert earth (seal the void bands) ----
+  {x:-2680, y:1080, w:2480, h:1900}, {x:11900, y:1860, w:11940, h:1120},
+  // ---- entry shaft walls (subway -> ruined building) ----
+  {x:608, y:1080, w:40, h:270}, {x:678, y:1080, w:40, h:270},
+  // ---- Area 3: ruined building (entry) ----
+  {x:560, y:1420, w:358, h:60}, {x:948, y:1420, w:372, h:60},   // mid floor (gap = descent ladder)
+  {x:520, y:1220, w:40, h:560},            // west wall (full height)
+  {x:1280, y:1220, w:40, h:200},           // east wall upper (mid level)
+  {x:1280, y:1420, w:40, h:280},           // east wall lower (doorway gap y1700..1780)
+  // ---- Area 3 ground (top y1780) ----
+  {x:-200, y:1780, w:12100, h:80},
+  // ---- Area 3 ruined rooftops (the pre-breaker detour + east section) ----
+  {x:2100, y:1560, w:420, h:26}, {x:2620, y:1480, w:380, h:26}, {x:3160, y:1560, w:420, h:26},
+  {x:3700, y:1470, w:460, h:26}, {x:4300, y:1500, w:570, h:26}, {x:5000, y:1420, w:460, h:26},
+  {x:5580, y:1470, w:670, h:26},           // spans over crack_road1 (top 1560)
+  {x:9050, y:1470, w:500, h:26},           // spans over crack_road2
+  {x:9600, y:1560, w:360, h:26}, {x:10310, y:1480, w:380, h:26},
+  // ---- crack blocks (breaker-round gates; rects are zeroed when broken) ----
+  {x:2400, y:900, w:40, h:180, crack:'subway'}, {x:2440, y:900, w:40, h:140, crack:'subway'},
+  {x:2760, y:900, w:40, h:140, crack:'vault'},
+  {x:-2160, y:190, w:44, h:100, crack:'post'},
+  {x:5900, y:1560, w:44, h:220, crack:'road1'},
+  {x:9200, y:1560, w:44, h:220, crack:'road2'},
 ];
 // One-way platforms {x,y,w}
 const PLATFORMS = [
@@ -234,6 +261,12 @@ const PLATFORMS = [
   // Area 2: canopy shortcut back east (one-way descent to the street)
   {x:-2180, y:330, w:220}, {x:-1800, y:360, w:220}, {x:-1420, y:390, w:220},
   {x:-1040, y:420, w:220}, {x:-660, y:460, w:220},
+  // Area 2 revisit: canopy extension east of the post crack
+  {x:-2180, y:290, w:300},
+];
+// Crumbling platforms (Area 3 rooftop route): stand ~0.55s -> fall, back in 4s
+const CRUMBLES = [
+  {x:9980, y:1500, w:80}, {x:10090, y:1500, w:80}, {x:10200, y:1500, w:80},
 ];
 // Ladders {x,y,w,h} (y = top)
 const LADDERS = [
@@ -241,7 +274,9 @@ const LADDERS = [
   {x:1490, y:700, w:30, h:310, exitX:1394},   // street hatch -> subway
   {x:2496, y:700, w:30, h:310, exitX:2420},   // pit floor -> street (west side only)
   {x:-332, y:700, w:30, h:310, exitX:-250},   // ravine pit (jungle) -> east bank: vine ladder
-  {x:3972, y:420, w:30, h:280},   // street -> B4 roof (behind sniper)
+  {x:3972, y:420, w:30, h:280},   // street -> B4 roof
+  {x:648,  y:1010, w:30, h:410},   // subway -> ruined building mid floor (Area 3 entry)
+  {x:918,  y:1420, w:30, h:360},   // building mid floor -> Area 3 ground (behind sniper)
   {x:4822, y:460, w:30, h:240},   // street -> B5 roof
 ];
 // Cars: cover + standable solids {x,y,w,h,color}
@@ -249,6 +284,8 @@ const CARS = [
   {x:640,  y:582, w:250, h:118, c:'#5a6f8f'}, {x:1220, y:582, w:250, h:118, c:'#7a4a4a'},
   {x:2960, y:582, w:250, h:118, c:'#4f6152'}, {x:3480, y:582, w:250, h:118, c:'#6b5a7a'},
   {x:3730, y:582, w:250, h:118, c:'#546a86'}, {x:4500, y:582, w:250, h:118, c:'#77684a'},
+  {x:3050, y:1662, w:250, h:118, c:'#6a5a3a'}, {x:5600, y:1662, w:250, h:118, c:'#5d5348'},
+  {x:8600, y:1662, w:250, h:118, c:'#71624a'}, {x:10600, y:1662, w:250, h:118, c:'#5a5148'},
 ];
 // Cover props on roofs (AC units) — block shots geometrically
 const PROPS = [
@@ -256,10 +293,38 @@ const PROPS = [
   {x:3880, y:376, w:56, h:44}, {x:4620, y:416, w:56, h:44},
   // Area 2: rock cover (standable, shot-blocking)
   {x:-1080, y:656, w:64, h:44}, {x:-1980, y:616, w:72, h:84}, {x:-760, y:656, w:64, h:44},
+  // Area 3: rubble steps up to the rooftops + heavy-arena cover blocks
+  {x:1750, y:1730, w:70, h:50}, {x:1920, y:1650, w:70, h:130}, {x:1500, y:1716, w:72, h:64},
+  {x:7550, y:1716, w:64, h:64}, {x:8000, y:1716, w:64, h:64},
+  {x:8750, y:1730, w:70, h:50}, {x:8900, y:1650, w:70, h:130},
 ];
 const ALL_SOLIDS = SOLIDS.concat(CARS, PROPS);
+// Crack blocks live inside SOLIDS (so every collision / LOS / raycast path
+// sees them with zero special cases). Breaking one zeroes its rect in
+// place; the original rect is kept here for the draw pass and tests.
+const CRACKS = {};
+for(const r of SOLIDS){ if(r.crack){ const c=(CRACKS[r.crack]=CRACKS[r.crack]||{rects:[]}); c.rects.push(r); } }
+function crackBroken(id){ const c=CRACKS[id]; return !!c && c.rects.every(r=>r.w===0); }
+function breakCrack(id){
+  const c=CRACKS[id]; if(!c || crackBroken(id)) return false;
+  for(const r of c.rects){ r.x=-99999; r.y=-99999; r.w=0; r.h=0; }
+  return true;
+}
+function applyCracks(ids){ for(const id of (ids||[])) breakCrack(id); }
+function brokenCrackIds(){ return Object.keys(CRACKS).filter(id=>crackBroken(id)); }
+// Destroyed cars: same trick — the rect is parked far offscreen.
+const CAR_ORIG = CARS.map(c=>({x:c.x, y:c.y, w:c.w, h:c.h}));
+function destroyCar(idx){
+  const c=CARS[idx]; if(!c || c.w===0) return false;
+  c.x=-99999; c.y=-99999; c.w=0; c.h=0; return true;
+}
+function destroyedCarIdxs(){ const out=[]; CARS.forEach((c,i)=>{ if(c.w===0) out.push(i); }); return out; }
+function applyCars(idxs){ for(const i of (idxs||[])) destroyCar(i); }
 
 const SAFEHOUSE = {x:120, y:644, w:170, h:56};
+const SAFEHOUSES = [ SAFEHOUSE,
+  {x:6600, y:1724, w:170, h:56},   // Area 3, west of the heavy arena
+];
 const EXTRACTION = {x:4980, y:644, w:240, h:56};
 const DASH_ITEM = {x:1900, y:342, w:28, h:28};   // on B3 roof (top=400), west of the AC prop
 const WALL_ITEM = {x:-1524, y:952, w:28, h:28};   // gear cave floor (top=1010), under the shaft
@@ -275,16 +340,29 @@ const ENEMY_DEFS = [
   {id:'a5', type:'agent',  x:-1175, minX:-1250, maxX:-1100, floorY:700},
   {id:'a6', type:'agent',  x:-2125, minX:-2240, maxX:-2010, floorY:700},
   {id:'s3', type:'sniper', x:-1655, floorY:430, zone:{x0:-1900, x1:-1560, levelY:700}},
+  {id:'a7', type:'agent',  x:2400, minX:2250, maxX:2600, floorY:1780},
+  {id:'L1', type:'launcher', x:3400, minX:3180, maxX:3680, floorY:1780, hp:2},
+  {id:'s4', type:'sniper', x:4100, floorY:1470, zone:{x0:3700, x1:4650, levelY:1780}},
+  {id:'a8', type:'agent',  x:4800, minX:4650, maxX:5050, floorY:1780},
+  {id:'a9', type:'agent',  x:7000, minX:6800, maxX:7250, floorY:1780},
+  {id:'h1', type:'heavy',  x:7800, minX:7450, maxX:8150, floorY:1780, hp:3},
+  {id:'a10', type:'agent', x:10200, minX:10000, maxX:10500, floorY:1780},
+  {id:'a11', type:'agent', x:11200, minX:10950, maxX:11550, floorY:1780},
 ];
 const GATES = [
-  {id:'dash',    name:'⚡ ダッシュゲート（長い溝）', col:11, row:2, need:'DASH'},
-  {id:'laser',   name:'🔴 スナイパーのレーザーゲート', col:12, row:2, need:'SNIPER撃破'},
-  {id:'breaker', name:'🧱 瓦礫の壁（地下鉄・東）', col:10, row:3, need:'破砕弾（今後の能力）'},
-  {id:'shaft',   name:'🕳 装備ケーブの縦穴（ジャングル）', col:2, row:2, need:'壁蹴り'},
+  {id:'dash',    name:'⚡ ダッシュゲート（長い溝）', col:10, row:2, need:'DASH'},
+  {id:'laser',   name:'🔴 スナイパーのレーザーゲート', col:11, row:2, need:'SNIPER撃破'},
+  {id:'breaker', name:'🧱 ヒビ壁（地下鉄・東〜金庫室）', col:11, row:3, need:'破砕弾'},
+  {id:'shaft',   name:'🕳 装備ケーブの縦穴（ジャングル）', col:2, row:3, need:'壁蹴り'},
+  {id:'road1',   name:'🧱 ヒビ壁（紛争地帯・直進路）', col:17, row:6, need:'破砕弾'},
+  {id:'djump',   name:'⬆ 大段差（砂漠）', col:45, row:5, need:'二段ジャンプ'},
+  {id:'wire',    name:'🪝 アンカーの谷（中東）', col:15, row:8, need:'ワイヤー'},
 ];
 const PICKUPS = [
   {id:'hp1', x:4660, y:418, taken:false},   // B5 roof
   {id:'hp2', x:2300, y:968, taken:false},   // subway east, near rubble
+  {id:'hpup1', x:3060, y:968, taken:false, kind:'maxhp'},   // vault room (breaker revisit)
+  {id:'cache2', x:-1980, y:248, taken:false},               // canopy extension (breaker revisit)
 ];
 
 /* ---------------- Physics constants ---------------- */
@@ -300,28 +378,38 @@ const CRAWL_SPD=55;            // prone crawl speed (px/s)
 function createState(){
   return {
     t:0, startedAt:0,
-    player:{ x:200, y:644, vx:0, vy:0, face:1, onGround:false, crouch:false,
+    player:{ x:200, y:644, vx:0, vy:0, face:1, onGround:false, crouch:false, airJumped:false, wireState:null,
              climb:false, dashT:0, dashCd:0, dashDir:1, hp:5, maxHp:5,
              invulnT:0, shootCd:0, dropT:0, walkT:0, climbT:0, muzzleT:0, landT:0, dead:false,
              coyote:0, jumpBuf:0, dashBuf:0, jumpCut:false, wallDir:0, wallT:9, wallSliding:false, wallLockT:0,
              prone:false, aimLock:false, aimAng:0, downT:0 },
-    dash:false, wallkick:false, cleared:false, cleared2:false, kills:0, squallT:0, squall:false,
-    enemies: ENEMY_DEFS.map(d=>({ ...d, hp:1, alive:true, dir:-1, aimT:0, fireT:0, warnT:0, walkT:0,
+    dash:false, wallkick:false, breach:false, djump:false, wire:false,
+    cleared:false, cleared2:false, cleared3:false, cleared4:false, cleared5:false, kills:0, squallT:0, squall:false,
+    enemies: ENEMY_DEFS.map(d=>({ ...d, hp:(d.hp||1), alive:true, dir:-1, aimT:0, fireT:0, warnT:0, walkT:0,
                                   moving:true, dead:false, deathT:0, deathPattern:null })),
-    bullets:[], tracers:[],
+    bullets:[], tracers:[], booms:[], breachItem:null, spawn:null,
+    crumbles: CRUMBLES.map(c=>({ ...c, phase:'idle', t:0 })),
     explored:{}, gatesSeen:{}, pickups: PICKUPS.map(p=>({...p})),
     saveFlashT:0, clearShown:false,
   };
 }
 function serialize(s){
-  return { dash:s.dash, wallkick:s.wallkick, cleared:s.cleared, cleared2:s.cleared2, kills:s.kills,
+  return { dash:s.dash, wallkick:s.wallkick, breach:s.breach, djump:s.djump, wire:s.wire,
+    cleared:s.cleared, cleared2:s.cleared2, cleared3:s.cleared3, cleared4:s.cleared4, cleared5:s.cleared5, kills:s.kills,
     deadSnipers: s.enemies.filter(e=>e.type==='sniper'&&!e.alive).map(e=>e.id),
+    deadHeavies: s.enemies.filter(e=>e.type==='heavy'&&!e.alive).map(e=>e.id),
+    cracksBroken: brokenCrackIds(), carsDestroyed: destroyedCarIdxs(),
+    spawn: s.spawn||null,
     explored:s.explored, gatesSeen:s.gatesSeen,
     pickupsTaken: s.pickups.filter(p=>p.taken).map(p=>p.id) };
 }
 function applySave(s, d){
   if(!d) return s;
-  s.dash = !!d.dash; s.wallkick = !!d.wallkick; s.cleared = !!d.cleared; s.cleared2 = !!d.cleared2; s.kills = d.kills||0;
+  s.dash = !!d.dash; s.wallkick = !!d.wallkick; s.breach = !!d.breach; s.djump = !!d.djump; s.wire = !!d.wire;
+  s.cleared = !!d.cleared; s.cleared2 = !!d.cleared2; s.cleared3 = !!d.cleared3; s.cleared4 = !!d.cleared4; s.cleared5 = !!d.cleared5; s.kills = d.kills||0;
+  s.spawn = d.spawn||null;
+  (d.deadHeavies||[]).forEach(id=>{ const e=s.enemies.find(e=>e.id===id); if(e) e.alive=false; });
+  applyCracks(d.cracksBroken); applyCars(d.carsDestroyed);
   s.explored = d.explored||{}; s.gatesSeen = d.gatesSeen||{};
   (d.deadSnipers||[]).forEach(id=>{ const e=s.enemies.find(e=>e.id===id); if(e) e.alive=false; });
   (d.pickupsTaken||[]).forEach(id=>{ const p=s.pickups.find(p=>p.id===id); if(p) p.taken=true; });
@@ -330,7 +418,10 @@ function applySave(s, d){
 function gateStatus(s, id){
   if(id==='dash')    return s.dash ? 'open' : 'locked';
   if(id==='laser')   { const sn=s.enemies.find(e=>e.id==='s1'); return (sn&&!sn.alive) ? 'open' : 'locked'; }
-  if(id==='breaker') return 'future';
+  if(id==='breaker') return s.breach ? 'open' : 'locked';
+  if(id==='road1')   return s.breach ? 'open' : 'locked';
+  if(id==='djump')   return s.djump ? 'open' : 'locked';
+  if(id==='wire')    return s.wire ? 'open' : 'locked';
   if(id==='shaft')   return s.wallkick ? 'open' : 'locked';
   return 'locked';
 }
@@ -392,7 +483,7 @@ function stepPlayer(s, inp, dt){
   // below is its only consumer and still gates on the live conditions.
   if(inp.jumpPressed) p.jumpBuf=JUMPBUF_T; else p.jumpBuf=Math.max(0,p.jumpBuf-dt);
   if(inp.dashPressed) p.dashBuf=DASHBUF_T; else p.dashBuf=Math.max(0,p.dashBuf-dt);
-  if(p.onGround){ p.coyote=COYOTE_T; p.jumpCut=false; }
+  if(p.onGround){ p.coyote=COYOTE_T; p.jumpCut=false; p.airJumped=false; }
   else p.coyote=Math.max(0,p.coyote-dt);
   const feetBefore = p.y + pH(p);
 
@@ -537,11 +628,16 @@ function stepPlayer(s, inp, dt){
   // fixed (exempt from the jump cut) so repeated kicks can gain height.
   if(s.wallkick && p.jumpBuf>0 && !p.onGround && p.wallDir!==0 && (p.wallSliding || p.wallT<0.10)){
     p.vy=-JUMP*0.92; p.vx=-p.wallDir*RUN*1.15; p.face=-p.wallDir;
-    p.wallLockT=0.12; p.jumpBuf=0; p.jumpCut=true; p.wallSliding=false; p.coyote=0;
+    p.wallLockT=0.12; p.jumpBuf=0; p.jumpCut=true; p.wallSliding=false; p.coyote=0; p.airJumped=false;
   }
   if(p.jumpBuf>0 && (p.onGround || p.coyote>0)){
     if(inp.down && onOneWay){ p.dropT=0.25; p.onGround=false; p.y+=2; p.jumpBuf=0; }
     else { p.vy=-JUMP; p.onGround=false; p.coyote=0; p.jumpBuf=0; p.jumpCut=false; }
+  }
+  // double jump (ability 4, boost boots): one extra jump per airborne
+  // stretch, from the same buffer; a wall kick re-arms it.
+  if(s.djump && p.jumpBuf>0 && !p.onGround && p.coyote<=0 && !p.airJumped && !p.wallSliding && !p.climb){
+    p.vy=-JUMP*0.94; p.jumpBuf=0; p.jumpCut=false; p.airJumped=true;
   }
   // jump cut: releasing jump while rising fast halves the upward velocity,
   // once per jump (variable jump height)
@@ -611,6 +707,12 @@ function stepPlayer(s, inp, dt){
         p.y=pl.y-r.h; p.vy=0; p.onGround=true; r=playerRect(p);
       }
     }
+    for(const c of s.crumbles){
+      if(c.phase==='gone') continue;
+      if(p.x+P_W>c.x && p.x<c.x+c.w && prevFeet<=c.y+1 && feet>=c.y){
+        p.y=c.y-r.h; p.vy=0; p.onGround=true; r=playerRect(p);
+      }
+    }
   }
   // hard landing (fell with vy>=300) -> brief landing dip (drawn by drawRei)
   if(!wasGround && p.onGround && vyImpact>=300) p.landT=0.09;
@@ -654,7 +756,7 @@ function muzzlePos(p){
 function raycastShot(s, mx, my, dx, dy, maxD){
   for(let d=4; d<=maxD; d+=4){
     const x=mx+dx*d, y=my+dy*d;
-    for(const r of ALL_SOLIDS){ if(x>=r.x && x<=r.x+r.w && y>=r.y && y<=r.y+r.h) return {x, y, enemy:null}; }
+    for(const r of ALL_SOLIDS){ if(x>=r.x && x<=r.x+r.w && y>=r.y && y<=r.y+r.h) return {x, y, enemy:null, solid:r}; }
     for(const e of s.enemies){
       if(!e.alive) continue;
       const er=enemyRect(e);
@@ -674,6 +776,7 @@ function playerShoot(s){
     const hit=raycastShot(s, mx, my, dx, dy, 560);
     s.tracers.push({x1:mx, y1:my, x2:hit.x, y2:hit.y, t:0.06});
     if(hit.enemy){ const b=hit.enemy; b.hp-=1; if(b.hp<=0){ b.alive=false; s.kills++; startDeath(b); } return b; }
+    if(hit.solid && hit.solid.crack && s.breach && breakCrack(hit.solid.crack)){ s.booms.push({x:hit.x, y:hit.y, t:0.35}); s.dirty=true; }
     return null;
   }
   let best=null, bestD=1e9;
@@ -690,16 +793,17 @@ function playerShoot(s){
   // No target: stop the tracer at the first solid the horizontal ray from
   // the muzzle meets (within the 540px range), so the shot line never
   // visually pierces cars or walls it would actually hit.
-  let missX = mx+p.face*540;
+  let missX = mx+p.face*540, hitSol=null;
   if(!best){
     let bestHitD=540;
     for(const sol of ALL_SOLIDS){
       if(my<=sol.y || my>=sol.y+sol.h) continue;
       const edge = p.face>0 ? sol.x : sol.x+sol.w;
       const d = (edge-mx)*p.face;
-      if(d>=0 && d<bestHitD){ bestHitD=d; missX=edge; }
+      if(d>=0 && d<bestHitD){ bestHitD=d; missX=edge; hitSol=sol; }
     }
   }
+  if(!best && hitSol && hitSol.crack && s.breach && breakCrack(hitSol.crack)){ s.booms.push({x:missX, y:my, t:0.35}); s.dirty=true; }
   const endX = best? enemyRect(best).x+13 : missX;
   const endY = best? enemyRect(best).y+27 : my;
   s.tracers.push({x1:mx,y1:my,x2:endX,y2:endY,t:0.06});
@@ -717,7 +821,7 @@ function playerShoot(s){
 const DEATH_PATTERNS=['back','fwd','side'];
 function startDeath(e){
   e.dead=true; e.deathT=0;
-  if(e.type==='agent'){
+  if(e.type==='agent'||e.type==='heavy'||e.type==='launcher'||e.type==='runner'){
     let sum=0; for(const ch of e.id) sum+=ch.charCodeAt(0);
     e.deathPattern=DEATH_PATTERNS[sum%3];
   }
@@ -731,12 +835,16 @@ function damagePlayer(s, kx){
 }
 function respawn(s){
   const p=s.player;
-  p.x=200; p.y=644; p.vx=0; p.vy=0; p.hp=p.maxHp; p.dead=false; p.climb=false; p.invulnT=1.5;
+  const sp=s.spawn||{x:200, y:644};
+  p.x=sp.x; p.y=sp.y; p.vx=0; p.vy=0; p.hp=p.maxHp; p.dead=false; p.climb=false; p.invulnT=1.5;
   p.wallDir=0; p.wallT=9; p.wallSliding=false; p.wallLockT=0;
-  p.crouch=false; p.prone=false; p.aimLock=false; p.aimAng=0; p.downT=0;
-  // regular agents revive; snipers stay dead (spec §6)
-  for(const e of s.enemies) if(e.type==='agent'){ e.alive=true; e.hp=1; e.x=ENEMY_DEFS.find(d=>d.id===e.id).x; e.aimT=0; e.fireT=0;
-    e.dead=false; e.deathT=0; e.deathPattern=null; e.moving=true; }
+  p.crouch=false; p.prone=false; p.aimLock=false; p.aimAng=0; p.downT=0; p.wireState=null; p.airJumped=false;
+  // regular foes revive at their posts; snipers and the heavy (gatekeepers) stay dead (spec §6)
+  for(const e of s.enemies) if(e.type==='agent'||e.type==='launcher'||e.type==='runner'){
+    const def=ENEMY_DEFS.find(d=>d.id===e.id);
+    e.alive=true; e.hp=(def.hp||1); e.x=def.x; e.aimT=0; e.fireT=0;
+    e.dead=false; e.deathT=0; e.deathPattern=null; e.moving=true; e.burst=0;
+  }
   s.bullets.length=0;
 }
 
@@ -765,6 +873,55 @@ function stepEnemies(s, dt){
       } else {
         e.aimT=0; e.fireT=0.4; e.moving=true;
         e.x += e.dir*52*dt; e.walkT+=dt*52*0.045; // ∝ distance, mirrors Rei's walkT
+        if(e.x<e.minX){ e.x=e.minX; e.dir=1; } if(e.x>e.maxX){ e.x=e.maxX; e.dir=-1; }
+      }
+    } else if(e.type==='launcher'){
+      // rocket soldier (HP2): stops at long range and lobs rockets that
+      // wreck cover — cars inside the blast are destroyed for good.
+      const dist=Math.abs(pcx-ecx), dyOk=Math.abs(pcy-ecy)<170;
+      const sees = dist<640 && dyOk && !losBlocked(ecx,ecy,pcx,pcy,true);
+      if(sees && !p.dead){
+        e.moving=false;
+        e.dir = pcx<ecx?-1:1; e.aimT+=dt; e.fireT-=dt;
+        if(e.aimT>0.5 && e.fireT<=0){
+          e.fireT=2.6;
+          const a=Math.atan2(pcy-ecy, pcx-ecx);
+          s.bullets.push({x:ecx+e.dir*18, y:ecy-6, vx:Math.cos(a)*380, vy:Math.sin(a)*380, t:2.4, rocket:true});
+        }
+      } else {
+        e.aimT=0; e.fireT=Math.max(e.fireT,0.8); e.moving=true;
+        e.x += e.dir*40*dt; e.walkT+=dt*40*0.045;
+        if(e.x<e.minX){ e.x=e.minX; e.dir=1; } if(e.x>e.maxX){ e.x=e.maxX; e.dir=-1; }
+      }
+    } else if(e.type==='heavy'){
+      // heavy agent (HP3): advances between cover, stops to fire bursts.
+      // Gatekeeper for the breaker round — once down, it stays down.
+      const dist=Math.abs(pcx-ecx), dyOk=Math.abs(pcy-ecy)<140;
+      const sees = dist<540 && dyOk && !losBlocked(ecx,ecy,pcx,pcy,true);
+      if(e.burst>0){
+        e.burstT-=dt;
+        if(e.burstT<=0 && !p.dead){
+          e.burst--; e.burstT=0.13;
+          const a=Math.atan2(pcy-ecy, pcx-ecx);
+          s.bullets.push({x:ecx+e.dir*17, y:ecy, vx:Math.cos(a)*560, vy:Math.sin(a)*560, t:1.4});
+        }
+      }
+      if(sees && !p.dead){
+        e.dir = pcx<ecx?-1:1;
+        if(dist>215){
+          e.moving=true; e.aimT=0; e.fireT=Math.max(e.fireT,0.3);
+          e.x += e.dir*72*dt; e.walkT+=dt*72*0.045;
+          if(e.x<e.minX){ e.x=e.minX; } if(e.x>e.maxX){ e.x=e.maxX; }
+        } else {
+          e.moving=false; e.aimT+=dt; e.fireT-=dt;
+          if(e.aimT>0.6 && e.fireT<=0){ e.fireT=1.8; e.burst=2; e.burstT=0.01;
+            const a=Math.atan2(pcy-ecy, pcx-ecx);
+            s.bullets.push({x:ecx+e.dir*17, y:ecy, vx:Math.cos(a)*560, vy:Math.sin(a)*560, t:1.4});
+          }
+        }
+      } else {
+        e.aimT=0; e.fireT=Math.max(e.fireT,0.5); e.moving=true;
+        e.x += e.dir*30*dt; e.walkT+=dt*30*0.045;
         if(e.x<e.minX){ e.x=e.minX; e.dir=1; } if(e.x>e.maxX){ e.x=e.maxX; e.dir=-1; }
       }
     } else if(e.type==='sniper'){
@@ -807,13 +964,19 @@ function stepEnemies(s, dt){
       }
     }
   }
-  // bullets
+  // bullets (rockets explode: blast radius hurts, and wrecks car cover)
   for(let i=s.bullets.length-1;i>=0;i--){
     const b=s.bullets[i]; b.t-=dt; b.x+=b.vx*dt; b.y+=b.vy*dt;
     const hitWall = ALL_SOLIDS.some(r=> b.x>r.x&&b.x<r.x+r.w&&b.y>r.y&&b.y<r.y+r.h);
     const pr=playerRect(s.player);
     const hitP = !s.player.dead && b.x>pr.x&&b.x<pr.x+pr.w&&b.y>pr.y&&b.y<pr.y+pr.h;
-    if(hitP){ damagePlayer(s, Math.sign(b.vx)*240); s.bullets.splice(i,1); }
+    if(b.rocket && (hitWall || hitP || b.t<=0)){
+      s.booms.push({x:b.x, y:b.y, t:0.35});
+      if(!s.player.dead && Math.hypot(pcx-b.x, pcy-b.y)<82) damagePlayer(s, (pcx<b.x?-260:260));
+      CARS.forEach((c,ci)=>{ if(c.w>0 && b.x>c.x-48 && b.x<c.x+c.w+48 && b.y>c.y-48 && b.y<c.y+c.h+48){ if(destroyCar(ci)) s.dirty=true; } });
+      s.bullets.splice(i,1);
+    }
+    else if(hitP){ damagePlayer(s, Math.sign(b.vx)*240); s.bullets.splice(i,1); }
     else if(hitWall || b.t<=0) s.bullets.splice(i,1);
   }
   for(let i=s.tracers.length-1;i>=0;i--){ s.tracers[i].t-=dt; if(s.tracers[i].t<=0) s.tracers.splice(i,1); }
@@ -840,10 +1003,26 @@ function stepWorld(s, inp, dt){
   if(!s.dash && rectsOverlap(playerRect(p), DASH_ITEM)){ s.dash=true; s.justGotDash=true; }
   // wall-kick pickup (gear cave)
   if(!s.wallkick && rectsOverlap(playerRect(p), WALL_ITEM)){ s.wallkick=true; s.justGotWallkick=true; s.dirty=true; }
-  // hp pickups
+  // the heavy drops the breaker round where it fell (gatekeeper loot)
+  const h1=s.enemies.find(e=>e.id==='h1');
+  if(h1 && !h1.alive && !s.breach && !s.breachItem) s.breachItem={x:h1.x-14, y:h1.floorY-28};
+  if(!s.breach && s.breachItem && rectsOverlap(playerRect(p), {x:s.breachItem.x, y:s.breachItem.y, w:28, h:28})){
+    s.breach=true; s.breachItem=null; s.justGotBreach=true; s.cleared3=true; s.justCleared3=true; s.dirty=true;
+  }
+  // crumbling platforms: stood on -> shake -> fall -> return
+  for(const c of s.crumbles){
+    if(c.phase==='idle' && p.onGround && Math.abs((p.y+pH(p))-c.y)<2 && p.x+P_W>c.x && p.x<c.x+c.w){ c.phase='shaking'; c.t=0; }
+    else if(c.phase==='shaking'){ c.t+=dt; if(c.t>0.55){ c.phase='gone'; c.t=0; } }
+    else if(c.phase==='gone'){ c.t+=dt; if(c.t>4){ c.phase='idle'; c.t=0; } }
+  }
+  for(let i=s.booms.length-1;i>=0;i--){ s.booms[i].t-=dt; if(s.booms[i].t<=0) s.booms.splice(i,1); }
+  // hp pickups (kind 'maxhp' raises the cap instead)
   for(const pk of s.pickups){
     if(!pk.taken && Math.abs(p.x+P_W/2-pk.x)<30 && Math.abs(p.y+pH(p)-pk.y-14)<70){
-      pk.taken=true; p.hp=Math.min(p.maxHp, p.hp+2); s.justHealed=true;
+      pk.taken=true;
+      if(pk.kind==='maxhp'){ p.maxHp+=1; p.hp=p.maxHp; }
+      else p.hp=Math.min(p.maxHp, p.hp+2);
+      s.justHealed=true; s.dirty=true;
     }
   }
   // explored rooms
@@ -854,15 +1033,19 @@ function stepWorld(s, inp, dt){
   if(p.x>2100 && p.y>540 && p.y<810) s.gatesSeen.dash=true;
   if(p.x>2700 && p.y>540 && p.y<810) s.gatesSeen.laser=true;
   if(p.x>2050 && p.y>810) s.gatesSeen.breaker=true;
+  if(p.x>5300 && p.y>1200) s.gatesSeen.road1=true;
+  if(s.breach){ s.gatesSeen.breaker=true; s.gatesSeen.road1=true; }
+  if(s.djump) s.gatesSeen.djump=true;
+  if(s.wire) s.gatesSeen.wire=true;
   if(p.x>-1800 && p.x<-1200 && p.y>540) s.gatesSeen.shaft=true;
   if(s.dash) s.gatesSeen.dash=true;
   if(s.wallkick) s.gatesSeen.shaft=true;
   const s1=s.enemies.find(e=>e.id==='s1'); if(s1 && !s1.alive) s.gatesSeen.laser=true;
-  // safe house: heal + save flag
-  const inSafe = rectsOverlap(playerRect(p), SAFEHOUSE);
-  s.inSafeHouse = inSafe;
-  if(inSafe && (p.hp<p.maxHp || s.dirty)){ p.hp=p.maxHp; s.justSaved=true; }
-  if(s.dash || s.wallkick || (s1&&!s1.alive) || s.cleared || s.cleared2) s.dirty=true;
+  // safe houses: heal + save + set the respawn anchor (spec §6)
+  const house = SAFEHOUSES.find(h=>rectsOverlap(playerRect(p), h));
+  s.inSafeHouse = !!house;
+  if(house){ s.spawn={x:house.x+40, y:house.y}; if(p.hp<p.maxHp || s.dirty){ p.hp=p.maxHp; s.justSaved=true; } }
+  if(s.dash || s.wallkick || s.breach || s.djump || s.wire || (s1&&!s1.alive) || s.cleared || s.cleared2) s.dirty=true;
   // extraction
   if(!s.cleared && rectsOverlap(playerRect(p), EXTRACTION)){ s.cleared=true; s.justCleared=true; s.dirty=true; }
   // listening post (Area 2 clear)
@@ -973,7 +1156,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=230';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=240';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -985,6 +1168,8 @@ loadArt('pod','assets/pod.png');
 loadArt('facade','assets/facade.jpg');
 loadArt('subway','assets/subway.jpg');
 loadArt('jungle-bg','assets/jungle-bg.jpg');
+loadArt('rockwall','assets/rockwall.jpg');
+loadArt('warzone-bg','assets/warzone-bg.jpg');
 loadArt('jungle-mid','assets/jungle-mid.jpg');
 loadArt('rei-wall','assets/rei-wall.png');
 loadArt('rei-prone','assets/rei-prone.png');
@@ -1055,6 +1240,18 @@ function drawRain(dt){
 }
 /* squall streaks (Area 2): faster, more slanted rain while a squall is on */
 const squallDrops=[]; for(let i=0;i<70;i++) squallDrops.push({x:Math.random()*1400,y:Math.random()*700,s:900+Math.random()*500,l:16+Math.random()*12});
+let dustP=[];
+function drawDust(dt){
+  if(dustP.length<70) for(let i=0;i<6;i++) dustP.push({x:Math.random()*VW, y:Math.random()*VH, v:60+Math.random()*130, s:1+Math.random()*2.2});
+  ctx.save(); ctx.scale(SCALE,SCALE);
+  ctx.fillStyle='rgba(216,186,138,0.5)';
+  for(const d of dustP){
+    d.x+=d.v*dt; d.y+=Math.sin(d.x*0.02)*14*dt;
+    if(d.x>VW+6){ d.x=-6; d.y=Math.random()*VH; }
+    ctx.fillRect(d.x, d.y, d.s*2.2, d.s);
+  }
+  ctx.restore();
+}
 function drawSquall(dt){
   ctx.strokeStyle='rgba(180,215,240,0.40)'; ctx.lineWidth=1.4; ctx.beginPath();
   for(const r of squallDrops){
@@ -1230,6 +1427,7 @@ function corpseAlpha(e){
 }
 function drawAgent(e){
   const er=enemyRect(e), cx=er.x+13, feet=e.floorY;
+  const K = e.type==='heavy'? 1.3 : 1; // the heavy reads bigger than a standard agent
   if(!e.alive && e.dead){
     // corpse: play the fall set for this enemy's pattern (frames at 0.14s),
     // then hold frame 3 while corpseAlpha fades it out. Anchored at the death
@@ -1239,7 +1437,7 @@ function drawAgent(e){
     const pat=e.deathPattern||'back', key='agent-death-'+pat+'-', dm=DEATH_META[pat];
     const fi=Math.min(3, Math.floor((e.deathT||0)/0.14));
     ctx.save(); ctx.globalAlpha=corpseAlpha(e);
-    if(artSetOkN(key,4)){ drawArt(IMG[key+fi], cx, feet, dm.h, e.dir>0, dm.a); ctx.restore(); return; }
+    if(artSetOkN(key,4)){ drawArt(IMG[key+fi], cx, feet, dm.h*K, e.dir>0, dm.a); ctx.restore(); return; }
     if(IMG.agent.ok){ drawArt(IMG.agent, cx, feet, 108, e.dir>0, 0.503); ctx.restore(); return; }
     ctx.restore();
   }
@@ -1247,18 +1445,18 @@ function drawAgent(e){
     // patrol walk cycle: frames advance ∝ distance (walkT), art faces
     // left, flip when he faces right. 10 frames at *0.9375 keeps
     // the same cycle duration the 8-frame set had at *0.75.
-    drawArt(IMG['agent-walk-'+(Math.floor(e.walkT*0.75)%8)], cx, feet, 108.3, e.dir>0, 0.509);
+    drawArt(IMG['agent-walk-'+(Math.floor(e.walkT*0.75)%8)], cx, feet, 108.3*K, e.dir>0, 0.509);
     return;
   }
   if(e.alive && !e.moving && IMG['agent-ready'].ok){
     // stationary at his post (alert / aiming): ready stance art
-    drawArt(IMG['agent-ready'], cx, feet, 106, e.dir>0, 0.766);
+    drawArt(IMG['agent-ready'], cx, feet, 106*K, e.dir>0, 0.766);
     return;
   }
   if(IMG.agent.ok){
     // realized sprite: ~2x hitbox height, feet on floorY. Art faces left and
     // its stance sits at x-frac 0.70 of the frame; flip when he faces right.
-    drawArt(IMG.agent, cx, feet, 108, e.dir>0, 0.503);
+    drawArt(IMG.agent, cx, feet, 108*K, e.dir>0, 0.503);
     return;
   }
   ctx.save(); ctx.translate(cx,feet); ctx.scale(e.dir,1);
@@ -1336,12 +1534,20 @@ function drawWorld(s, dt){
       for(let x=off-iw;x<VW+iw;x+=iw) ctx.drawImage(rec.img, x, by, iw, ih);
       ctx.restore();
     };
-    drawSpan(IMG.bg, 0.3, Math.max(0,borderVX), VW);
-    drawSpan(IMG['jungle-bg'], 0.3, 0, Math.min(VW,borderVX));
-    drawSpan(IMG['jungle-mid'], 0.55, 0, Math.min(VW,borderVX));
-    ctx.save(); ctx.scale(SCALE,SCALE);
-    ctx.fillStyle='rgba(5,9,18,0.38)'; ctx.fillRect(0,0,VW,VH);
-    ctx.restore();
+    if(pcy>1150){
+      // lower bands: the war zone (and later areas) get their own backdrop
+      drawSpan(IMG['warzone-bg'], 0.3, 0, VW);
+      ctx.save(); ctx.scale(SCALE,SCALE);
+      ctx.fillStyle='rgba(24,14,4,0.30)'; ctx.fillRect(0,0,VW,VH);
+      ctx.restore();
+    } else {
+      drawSpan(IMG.bg, 0.3, Math.max(0,borderVX), VW);
+      drawSpan(IMG['jungle-bg'], 0.3, 0, Math.min(VW,borderVX));
+      drawSpan(IMG['jungle-mid'], 0.55, 0, Math.min(VW,borderVX));
+      ctx.save(); ctx.scale(SCALE,SCALE);
+      ctx.fillStyle='rgba(5,9,18,0.38)'; ctx.fillRect(0,0,VW,VH);
+      ctx.restore();
+    }
   } else {
     ctx.fillStyle='#e8ecf4'; ctx.beginPath(); ctx.arc(VW*0.82 - (camX*0.1%300), 54, 21, 0, 7); ctx.fill(); // moon
     ctx.fillStyle='rgba(232,236,244,0.13)'; ctx.beginPath(); ctx.arc(VW*0.82 - (camX*0.1%300)-9, 48, 17, 0, 7); ctx.fill();
@@ -1428,9 +1634,10 @@ function drawWorld(s, dt){
       else { ctx.fillStyle='#3d2c1c'; ctx.fillRect(r.x,r.y,r.w,r.h); ctx.fillStyle='#543d26'; ctx.fillRect(r.x+6,r.y,7,r.h); ctx.fillRect(r.x+r.w-13,r.y,6,r.h); }
       continue;
     }
-    if(r.x===-2330){ // chimney rock: stone
-      ctx.fillStyle='#4a4a52'; ctx.fillRect(r.x,r.y,r.w,r.h);
-      ctx.fillStyle='#5d5d68'; ctx.fillRect(r.x,r.y,r.w,8);
+    if(r.x===-2330){ // chimney rock: realized stone texture (user: 岩の絵にして)
+      if(IMG.rockwall.ok){ tileImg(IMG.rockwall.img, r.x,r.y,r.w,r.h, 150); ctx.fillStyle='rgba(16,18,24,0.18)'; ctx.fillRect(r.x,r.y,r.w,r.h); }
+      else { ctx.fillStyle='#4a4a52'; ctx.fillRect(r.x,r.y,r.w,r.h); }
+      ctx.fillStyle='#6d6d78'; ctx.fillRect(r.x,r.y,r.w,8);
       continue;
     }
     if(IMG.earth.ok){
@@ -1505,6 +1712,7 @@ function drawWorld(s, dt){
   // solids (grounds/walls)
   for(const r of SOLIDS){
     if(r.x+r.w/2 < -80) continue; // jungle solids drawn in the pass above
+    if(r.y>1080 || r.crack) continue; // lower bands + crack blocks: own pass below
     if(r.h>=70 && r.w>300){ // ground slabs
       ctx.fillStyle='#151c2c'; ctx.fillRect(r.x,r.y,r.w,r.h);
       ctx.fillStyle='#41598a'; ctx.fillRect(r.x,r.y,r.w,5);
@@ -1531,9 +1739,63 @@ function drawWorld(s, dt){
     ctx.beginPath(); ctx.moveTo(2330,952); ctx.lineTo(2344,982); ctx.lineTo(2336,1000); ctx.stroke();
   }
   ctx.fillStyle='#ffb3ba'; ctx.font='bold 11px sans-serif'; ctx.fillText('🧱 破砕弾が必要', 2296, rubbleLabelY);
+  // ---- lower bands (Area 3+): rock-textured terrain ----
+  for(const r of SOLIDS){
+    if(r.y<=1080 || r.crack) continue;
+    if(r.h<=30){ // ruined roof slabs: broken concrete
+      ctx.fillStyle='#4c4438'; ctx.fillRect(r.x,r.y,r.w,r.h);
+      ctx.fillStyle='#8a7a5c'; ctx.fillRect(r.x,r.y,r.w,4);
+    } else if(IMG.rockwall.ok){
+      tileImg(IMG.rockwall.img, r.x,r.y,r.w,r.h, 210);
+      ctx.fillStyle='rgba(20,12,4,0.34)'; ctx.fillRect(r.x,r.y,r.w,r.h);
+      ctx.fillStyle='#9a865e'; ctx.fillRect(r.x,r.y,r.w,5);
+    } else {
+      ctx.fillStyle='#3a3428'; ctx.fillRect(r.x,r.y,r.w,r.h);
+      ctx.fillStyle='#8a7a5c'; ctx.fillRect(r.x,r.y,r.w,5);
+    }
+  }
+  // crack blocks: rock face + painted crack seams (gone once broken)
+  for(const id in CRACKS){
+   for(const r of CRACKS[id].rects){ if(r.w===0) continue;
+    if(IMG.rockwall.ok){ tileImg(IMG.rockwall.img, r.x,r.y,r.w,r.h, 150); ctx.fillStyle='rgba(120,60,20,0.28)'; ctx.fillRect(r.x,r.y,r.w,r.h); }
+    else { ctx.fillStyle='#5a4632'; ctx.fillRect(r.x,r.y,r.w,r.h); }
+    ctx.strokeStyle='rgba(8,6,4,0.85)'; ctx.lineWidth=2;
+    ctx.beginPath();
+    const cxm=r.x+r.w/2;
+    ctx.moveTo(cxm-4, r.y+4); ctx.lineTo(cxm+3, r.y+r.h*0.3); ctx.lineTo(cxm-3, r.y+r.h*0.55); ctx.lineTo(cxm+4, r.y+r.h*0.8); ctx.lineTo(cxm-2, r.y+r.h-3);
+    ctx.moveTo(cxm+3, r.y+r.h*0.3); ctx.lineTo(cxm+r.w/2-3, r.y+r.h*0.45);
+    ctx.moveTo(cxm-3, r.y+r.h*0.55); ctx.lineTo(cxm-r.w/2+4, r.y+r.h*0.7);
+    ctx.stroke();
+   }
+  }
+  if(!s.breach && (pcx>5300 && pcy>1200)) { ctx.fillStyle='#ffb3ba'; ctx.font='bold 11px sans-serif'; ctx.fillText('🧱 破砕弾が必要', 5830, 1546); }
+  // crumbling platforms
+  for(const c of s.crumbles){
+    if(c.phase==='gone') continue;
+    const sh = c.phase==='shaking'? Math.sin(s.t*46)*1.6 : 0;
+    ctx.fillStyle='#57503f'; ctx.fillRect(c.x+sh, c.y, c.w, 10);
+    ctx.fillStyle='#9a865e'; ctx.fillRect(c.x+sh, c.y, c.w, 3);
+    ctx.strokeStyle='rgba(8,6,4,0.6)'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(c.x+sh+c.w*0.3, c.y+2); ctx.lineTo(c.x+sh+c.w*0.45, c.y+8); ctx.moveTo(c.x+sh+c.w*0.6, c.y+1); ctx.lineTo(c.x+sh+c.w*0.7, c.y+7); ctx.stroke();
+  }
+  // the breaker round, dropped by the heavy
+  if(s.breachItem){
+    const bi=s.breachItem, bob=Math.sin(s.t*3+2)*4;
+    ctx.fillStyle='#2a1c10'; ctx.fillRect(bi.x-8, bi.y+50, 44, 8);
+    ctx.save(); ctx.translate(bi.x+14, bi.y+12+bob);
+    ctx.shadowColor='#ffb35c'; ctx.shadowBlur=16;
+    ctx.fillStyle='#ffb35c';
+    ctx.beginPath(); ctx.arc(0,0,9,0,7); ctx.fill();
+    ctx.fillStyle='#7a4a10'; ctx.beginPath(); ctx.arc(0,0,4,0,7); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle='#ffd9a0'; ctx.font='bold 11px sans-serif'; ctx.textAlign='center';
+    ctx.fillText('破砕弾', bi.x+14, bi.y-16); ctx.textAlign='left';
+  }
   // platforms
   ctx.fillStyle='#33476b';
-  for(const pl of PLATFORMS){ if(pl.x<-80) continue; ctx.fillRect(pl.x,pl.y,pl.w,9); ctx.fillStyle='#5273ab'; ctx.fillRect(pl.x,pl.y,pl.w,3); ctx.fillStyle='#33476b'; }
+  for(const pl of PLATFORMS){ if(pl.x<-80) continue;
+    if(pl.y>1080){ ctx.fillStyle='#57503f'; ctx.fillRect(pl.x,pl.y,pl.w,9); ctx.fillStyle='#9a865e'; ctx.fillRect(pl.x,pl.y,pl.w,3); ctx.fillStyle='#33476b'; continue; }
+    ctx.fillRect(pl.x,pl.y,pl.w,9); ctx.fillStyle='#5273ab'; ctx.fillRect(pl.x,pl.y,pl.w,3); ctx.fillStyle='#33476b'; }
   // ladders (the jungle one is a vine ladder, drawn as art)
   ctx.strokeStyle='#7d8db0'; ctx.lineWidth=3;
   for(const l of LADDERS){
@@ -1548,6 +1810,10 @@ function drawWorld(s, dt){
   // code-drawn unit as fallback.
   for(const pr of PROPS){
     if(pr.x<-80) continue; // jungle rocks drawn in the jungle pass
+    if(pr.y>1080){ // Area 3 rubble piles / steps
+      if(IMG.rubble.ok){ ctx.drawImage(IMG.rubble.img, pr.x-6, pr.y-8, pr.w+12, pr.h+8); continue; }
+      ctx.fillStyle='#57503f'; ctx.fillRect(pr.x,pr.y,pr.w,pr.h); continue;
+    }
     if(IMG.crate.ok){ ctx.drawImage(IMG.crate.img, pr.x, pr.y, pr.w, pr.h); continue; }
     ctx.fillStyle='#39445e'; ctx.fillRect(pr.x,pr.y,pr.w,pr.h);
     ctx.fillStyle='#232c42'; ctx.fillRect(pr.x+6,pr.y+6,pr.w-12,12);
@@ -1556,7 +1822,8 @@ function drawWorld(s, dt){
   // cars
   for(let ci=0; ci<CARS.length; ci++){
     const c=CARS[ci];
-    ctx.fillStyle='rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(c.x+c.w/2, 702, c.w/2, 5, 0, 0, 7); ctx.fill();
+    if(c.w===0) continue; // wrecked by a rocket — gone
+    ctx.fillStyle='rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(c.x+c.w/2, c.y+c.h+2, c.w/2, 5, 0, 0, 7); ctx.fill();
     if(IMG.car.ok){
       // realized sprite: drawn to fill the car rect exactly (visual == collision,
       // v0.3.2 enlarged cars); every other car flipped for variety.
@@ -1573,14 +1840,15 @@ function drawWorld(s, dt){
     ctx.fillStyle='#5b6579'; ctx.beginPath(); ctx.arc(c.x+26, c.y+c.h-2, 5, 0, 7); ctx.arc(c.x+c.w-26, c.y+c.h-2, 5, 0, 7); ctx.fill();
     ctx.fillStyle='rgba(255,220,130,0.9)'; ctx.fillRect(c.x+c.w-5, c.y+c.h-32, 4, 7);
   }
-  // safe house
-  ctx.fillStyle='#12241c'; ctx.fillRect(SAFEHOUSE.x, SAFEHOUSE.y, SAFEHOUSE.w, SAFEHOUSE.h);
-  ctx.strokeStyle='#37d99a'; ctx.lineWidth=2; ctx.strokeRect(SAFEHOUSE.x+1, SAFEHOUSE.y+1, SAFEHOUSE.w-2, SAFEHOUSE.h-2);
-  ctx.fillStyle='#37d99a'; ctx.font='bold 13px sans-serif'; ctx.fillText('✚ SAFE HOUSE', SAFEHOUSE.x+18, SAFEHOUSE.y+24);
-  ctx.font='10px sans-serif'; ctx.fillStyle='#8fd8bb'; ctx.fillText('回復 / セーブ', SAFEHOUSE.x+18, SAFEHOUSE.y+42);
+  // safe houses
+  for(const sh of SAFEHOUSES){
+    ctx.fillStyle='#12241c'; ctx.fillRect(sh.x, sh.y, sh.w, sh.h);
+    ctx.strokeStyle='#37d99a'; ctx.lineWidth=2; ctx.strokeRect(sh.x+1, sh.y+1, sh.w-2, sh.h-2);
+    ctx.fillStyle='#37d99a'; ctx.font='bold 13px sans-serif'; ctx.fillText('✚ SAFE HOUSE', sh.x+18, sh.y+24);
+    ctx.font='10px sans-serif'; ctx.fillStyle='#8fd8bb'; ctx.fillText('回復 / セーブ', sh.x+18, sh.y+42);
+  }
   if(IMG.pod.ok){
-    // realized SAVE pod: ~110px tall, standing on the street at the safe-house
-    // spot, right of the sign text so the label stays readable.
+    // realized SAVE pod at the first safe house
     const ph=110, pw=ph*IMG.pod.img.naturalWidth/IMG.pod.img.naturalHeight;
     ctx.drawImage(IMG.pod.img, SAFEHOUSE.x+SAFEHOUSE.w-pw-6, SAFEHOUSE.y+SAFEHOUSE.h-ph, pw, ph);
   }
@@ -1608,7 +1876,18 @@ function drawWorld(s, dt){
   }
   // enemies (corpses in their death state are drawn too, until they fade out)
   for(const e of s.enemies){ if(!e.alive && !e.dead) continue;
-    if(e.type==='agent') drawAgent(e); else drawSniper(e);
+    if(e.type==='sniper') drawSniper(e); else drawAgent(e);
+    if(e.alive && e.type==='launcher'){
+      const er2=enemyRect(e), cx2=er2.x+13;
+      ctx.save(); ctx.translate(cx2, e.floorY-76); ctx.rotate(e.dir>0? -0.12 : Math.PI+0.12);
+      ctx.fillStyle='#3c414d'; ctx.fillRect(-4,-4,38,8);
+      ctx.fillStyle='#c96a2c'; ctx.fillRect(30,-3,5,6);
+      ctx.restore();
+    }
+    if(e.alive && e.type==='heavy'){
+      const er3=enemyRect(e);
+      for(let i=0;i<3;i++){ ctx.fillStyle= i<e.hp? '#ff5f4d':'rgba(255,95,77,0.25)'; ctx.fillRect(er3.x+2+i*9, er3.y-66, 7, 5); }
+    }
   }
   // sniper lasers
   for(const e of s.enemies){
@@ -1626,7 +1905,24 @@ function drawWorld(s, dt){
   }
   // bullets & tracers
   ctx.fillStyle='#ffd9a0';
-  for(const b of s.bullets){ ctx.beginPath(); ctx.arc(b.x,b.y,2.6,0,7); ctx.fill(); }
+  for(const b of s.bullets){
+    if(b.rocket){
+      ctx.save(); ctx.translate(b.x,b.y); ctx.rotate(Math.atan2(b.vy,b.vx));
+      ctx.fillStyle='#d8dde6'; ctx.fillRect(-8,-3,14,6);
+      ctx.fillStyle='#ff7a3c'; ctx.fillRect(6,-2,5,4);
+      ctx.fillStyle='rgba(255,150,60,0.7)'; ctx.beginPath(); ctx.arc(-11,0,3.4+Math.sin(s.t*40)*1.2,0,7); ctx.fill();
+      ctx.restore();
+      continue;
+    }
+    ctx.beginPath(); ctx.arc(b.x,b.y,2.6,0,7); ctx.fill();
+  }
+  for(const bo of s.booms){
+    const r=(0.35-bo.t)/0.35*64+8;
+    ctx.save(); ctx.globalAlpha=Math.max(0, bo.t/0.35)*0.85;
+    ctx.fillStyle='#ffb35c'; ctx.beginPath(); ctx.arc(bo.x,bo.y,r*0.55,0,7); ctx.fill();
+    ctx.strokeStyle='#ff7a3c'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(bo.x,bo.y,r,0,7); ctx.stroke();
+    ctx.restore();
+  }
   for(const t of s.tracers){
     ctx.strokeStyle= t.enemy? 'rgba(255,90,100,0.9)':'rgba(255,230,170,0.9)'; ctx.lineWidth=2;
     ctx.beginPath(); ctx.moveTo(t.x1,t.y1); ctx.lineTo(t.x2,t.y2); ctx.stroke();
@@ -1651,6 +1947,7 @@ function drawWorld(s, dt){
 
   drawRain(dt);
   if(s.squall && (p.x+P_W/2)<-80) drawSquall(dt);
+  if(pcy>1150) drawDust(dt);
   // vignette
   const vg=ctx.createRadialGradient(VW/2,VH/2,VH*0.45, VW/2,VH/2, VH*0.95);
   vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(0,0,0,0.42)');
@@ -1665,7 +1962,7 @@ function roundRect(x,y,w,h,r){
 
 /* --- map --- */
 function drawMap(s){
-  const cw=520, ch=176, cellW=cw/ROOM_COLS, cellH=ch/ROOM_ROWS;
+  const cw=mapCv.width, ch=mapCv.height, cellW=cw/ROOM_COLS, cellH=ch/ROOM_ROWS;
   mctx.fillStyle='#070b14'; mctx.fillRect(0,0,cw,ch);
   for(let r=0;r<ROOM_ROWS;r++) for(let c=0;c<ROOM_COLS;c++){
     const seen=s.explored[c+','+r];
@@ -1674,9 +1971,12 @@ function drawMap(s){
     if(seen){ mctx.fillStyle='rgba(255,255,255,0.10)'; mctx.fillRect(c*cellW+1, r*cellH+1, cellW-2, 3); }
   }
   mctx.fillStyle='#8fa5c9'; mctx.font='10px sans-serif';
-  mctx.fillText('屋上', 6, 14); mctx.fillText('街路', 6, 14+cellH*2); mctx.fillText('地下鉄', 6, 14+cellH*3);
-  mctx.fillStyle='#7fae7a'; mctx.fillText('AREA 2 — ジャングル', 34, ch-6);
-  mctx.fillStyle='#8fa5c9'; mctx.fillText('AREA 1 — 都会・夜', 330, ch-6);
+  const colOf=x=>(x+MAP_OFF_X)/ROOM_W*cellW, rowOf=y=>y/ROOM_H*cellH;
+  mctx.fillStyle='#7fae7a'; mctx.fillText('AREA 2 — ジャングル', colOf(-2500), rowOf(700)-6);
+  mctx.fillStyle='#8fa5c9'; mctx.fillText('AREA 1 — 都会・夜', colOf(300), rowOf(700)-6);
+  mctx.fillStyle='#d8a05c'; mctx.fillText('AREA 3 — 紛争地帯', colOf(300), rowOf(1780)-6);
+  mctx.fillStyle='#e3cf8f'; mctx.fillText('AREA 4 — 砂漠', colOf(15000), rowOf(1780)-6);
+  mctx.fillStyle='#c9a0d8'; mctx.fillText('AREA 5 — 中東の街並み', colOf(300), rowOf(2620)-6);
   // gate pins
   for(const g of GATES){
     if(!s.gatesSeen[g.id]) continue;
@@ -1725,8 +2025,12 @@ function syncHud(){
   // Ability buttons are shown only once the ability is acquired (more buttons arrive with later abilities)
   $('btn-dash').style.display = S.dash? 'block':'none';
   // area label + squall caption (updated only on change)
-  const inJungle = S.player.x+P_W/2 < -80;
-  if(inJungle!==lastArea){ lastArea=inJungle; $('area-name').textContent = inJungle? 'AREA 2 — ジャングル' : 'AREA 1 — 都会・夜'; }
+  const pcxH=S.player.x+P_W/2, pcyH=S.player.y+28;
+  const areaKey = pcyH>=2050? 'a5' : pcyH>=1150? (pcxH<11900?'a3':'a4') : (pcxH<-80?'a2':'a1');
+  if(areaKey!==lastArea){ lastArea=areaKey;
+    $('area-name').textContent = {a1:'AREA 1 — 都会・夜', a2:'AREA 2 — ジャングル', a3:'AREA 3 — 紛争地帯', a4:'AREA 4 — 砂漠', a5:'AREA 5 — 中東の街並み'}[areaKey];
+  }
+  const inJungle = areaKey==='a2';
   const sq = inJungle && S.squall;
   if(sq!==lastSquall){ lastSquall=sq; $('squall-note').style.display = sq? 'inline-block':'none'; }
 }
@@ -1917,6 +2221,7 @@ function frame(now){
     stepWorld(S, inp, dt);
     if(S.justGotDash){ S.justGotDash=false; S.dirty=true; toast('⚡ DASH BOOST 取得！ — Shift／左右フリックでダッシュ', 3400); }
     if(S.justGotWallkick){ S.justGotWallkick=false; S.dirty=true; toast('👢 軽量装備 取得！ — 壁に張り付いてジャンプを繰り返すと壁蹴りで登れる', 3400); }
+    if(S.justGotBreach){ S.justGotBreach=false; S.dirty=true; toast('💥 破砕弾 取得！ — ヒビの入った壁・シャッターを撃つと壊せる', 3400); }
     if(S.justHealed){ S.justHealed=false; toast('✚ 回復した', 1400); }
     if(S.justSaved){
       S.justSaved=false; storageSave(S); S.dirty=false;
@@ -1937,8 +2242,17 @@ function frame(now){
       clearOpen=true; syncPad();
       const sec=Math.round(S.t);
       $('clear-title').textContent='AREA 2 CLEAR — 傍受小屋に到達';
-      $('clear-note').textContent='試作 v0.6.6 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
+      $('clear-note').textContent='次エリア「紛争地帯」は、地下鉄の床のハッチから降りられます。';
       $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ 壁蹴り取得済み';
+      $('clear-wrap').style.display='flex';
+    }
+    if(S.justCleared3){
+      S.justCleared3=false; storageSave(S);
+      clearOpen=true; syncPad();
+      const sec=Math.round(S.t);
+      $('clear-title').textContent='AREA 3 CLEAR — 破砕弾を入手';
+      $('clear-note').textContent='ヒビ壁が開きます。地下鉄・東の金庫室と、傍受小屋の先も開きました。東へ進むと「砂漠」です。';
+      $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ 破砕弾取得済み';
       $('clear-wrap').style.display='flex';
     }
     if(S.dirty && S.inSafeHouse) storageSave(S);
@@ -2077,7 +2391,7 @@ function runTests(){
     s.dash=true; s.enemies.find(e=>e.id==='s1').alive=false;
     p.x=4300; p.y=644; p.hp=1;
     for(let i=0;i<600;i++) stepWorld(s, baseInp(), DT);
-    ok('T11 safehouse heal + respawn rules', healed && p.hp===5 && p.x===200 && s.dash===true &&
+    ok('T11 safehouse heal + respawn rules', healed && p.hp===5 && p.x===160 && s.dash===true &&
        s.enemies.find(e=>e.id==='s1').alive===false, 'hp='+p.hp+' x='+Math.round(p.x));
   }
   // T12: on-screen pad wiring — applyPadInput is the exact merge buildInput()
@@ -2493,6 +2807,106 @@ function runTests(){
     ok('T49 prone front warp moves the muzzle', m23.y<m0.y-20,
        'level=('+m0.x.toFixed(0)+','+m0.y.toFixed(0)+') top=('+m23.x.toFixed(0)+','+m23.y.toFixed(0)+')');
   }
+  // T53: the subway crack gate — shut without the breaker round,
+  // opened by shooting it once the round is owned
+  {
+    const s=createState(); const p=s.player;
+    p.x=2300; p.y=954; p.face=1;
+    for(let i=0;i<10;i++){ p.shootCd=0; playerShoot(s); }
+    const shutBefore=!crackBroken('subway');
+    let maxX=0; for(let i=0;i<240;i++){ stepWorld(s, {...baseInp(), right:true}, DT); maxX=Math.max(maxX,p.x); }
+    const blocked = maxX<2400;
+    s.breach=true; p.x=2300; p.y=954; p.face=1; p.shootCd=0; playerShoot(s);
+    const opened=crackBroken('subway');
+    let passed=false; for(let i=0;i<240;i++){ stepWorld(s, {...baseInp(), right:true}, DT); if(p.x>2480){ passed=true; break; } }
+    ok('T53 crack gate: shut without breach, shot open with it', shutBefore && blocked && opened && passed,
+       'shut='+shutBefore+' blocked='+blocked+' opened='+opened+' passed='+passed);
+  }
+  // T54: the heavy (HP3) drops the breaker round; taking it grants breach + Area 3 clear
+  {
+    const s=createState(); const p=s.player;
+    p.x=7650; p.y=1724; p.face=1; p.hp=99; p.maxHp=99;
+    const h1=s.enemies.find(e=>e.id==='h1');
+    for(let i=0;i<200 && h1.alive;i++){ p.shootCd=0; if(playerShoot(s)!==h1){ /* reposition */ p.x=h1.x-160; p.y=1724; } stepWorld(s, baseInp(), DT); }
+    const dropped = !h1.alive && !!s.breachItem;
+    for(let i=0;i<600 && !s.breach;i++){ const inp=baseInp(); if(p.x+P_W/2 < (s.breachItem?s.breachItem.x+14:0)) inp.right=true; else if(p.x+P_W/2 > (s.breachItem?s.breachItem.x+14:0)+4) inp.left=true; stepWorld(s, inp, DT); }
+    ok('T54 heavy drops the breaker round; pickup grants breach', dropped && s.breach && s.cleared3,
+       'dropped='+dropped+' breach='+s.breach);
+  }
+  // T55: a rocket blast wrecks a car (cover is not permanent)
+  {
+    const s=createState(); const p=s.player;
+    p.x=2000; p.y=1724; p.hp=99; p.maxHp=99;
+    s.bullets.push({x:2900, y:1700, vx:380, vy:0, t:2.4, rocket:true});
+    for(let i=0;i<120;i++) stepWorld(s, baseInp(), DT);
+    ok('T55 rocket blast destroys the car it hits', destroyedCarIdxs().includes(6),
+       'destroyed='+JSON.stringify(destroyedCarIdxs()));
+  }
+  // T56: crumbling platform lifecycle (idle -> shaking -> gone -> back)
+  {
+    const s=createState(); const p=s.player;
+    p.x=9990; p.y=1400; p.vy=0;
+    for(let i=0;i<40;i++) stepWorld(s, baseInp(), DT);
+    const stood = Math.abs((p.y+P_H)-1500)<3 && s.crumbles[0].phase==='shaking';
+    for(let i=0;i<90;i++) stepWorld(s, baseInp(), DT);
+    const fell = s.crumbles[0].phase==='gone' && (p.y+P_H)>1560;
+    for(let i=0;i<300;i++) stepWorld(s, baseInp(), DT);
+    ok('T56 crumble: shakes, falls, returns', stood && fell && s.crumbles[0].phase==='idle',
+       'stood='+stood+' fell='+fell+' phase='+s.crumbles[0].phase);
+  }
+  // T57: Area 3 entry route — subway hatch ladder down to the mid floor,
+  // then the building ladder down to the war-zone ground
+  {
+    const s=createState(); const p=s.player;
+    p.x=650; p.y=954;
+    for(let i=0;i<600 && Math.abs((p.y+P_H)-1420)>4;i++) stepWorld(s, {...baseInp(), down:true}, DT);
+    const midOk = Math.abs((p.y+P_H)-1420)<4;
+    p.x=920;
+    for(let i=0;i<600 && Math.abs((p.y+P_H)-1780)>4;i++) stepWorld(s, {...baseInp(), down:true}, DT);
+    ok('T57 entry: subway -> mid floor -> Area 3 ground', midOk && Math.abs((p.y+P_H)-1780)<4,
+       'mid='+midOk+' feet='+(p.y+P_H));
+  }
+  // T58: without breach the ground road is blocked at the crack, but the
+  // rooftop span crosses over it
+  {
+    const s=createState(); const p=s.player;
+    p.x=5500; p.y=1724; p.hp=99; p.maxHp=99;
+    let maxX=0; for(let i=0;i<420;i++){ stepWorld(s, {...baseInp(), right:true, jumpHeld:true}, DT); maxX=Math.max(maxX,p.x); }
+    const blocked = maxX<5900;
+    p.x=6000; p.y=1470-P_H; p.vx=0; p.vy=0;
+    let crossed=false; for(let i=0;i<420;i++){ stepWorld(s, {...baseInp(), right:true, jumpHeld:true}, DT); if(p.x>6350 && Math.abs((p.y+P_H)-1780)<4){ crossed=true; break; } }
+    ok('T58 road crack blocks the ground; the roof span crosses it', blocked && crossed,
+       'blocked='+blocked+' maxX='+Math.round(maxX)+' crossed='+crossed);
+  }
+  // T59: double jump (ability 4) — a second jump mid-air, only with the boots
+  {
+    const rise=(dj)=>{
+      const s=createState(); const p=s.player; s.djump=dj;
+      p.x=200; p.y=644;
+      let pressed=false, minFeet=1e9;
+      for(let i=0;i<200;i++){
+        const inp=baseInp(); inp.jumpHeld=true;
+        if(i===2) inp.jumpPressed=true;
+        if(dj && !pressed && i>20 && p.vy>=-40 && !p.onGround){ inp.jumpPressed=true; pressed=true; }
+        stepWorld(s, inp, DT);
+        minFeet=Math.min(minFeet, p.y+P_H);
+        if(i>60 && p.onGround) break;
+      }
+      return 700-minFeet;
+    };
+    const r1=rise(false), r2=rise(true);
+    ok('T59 double jump only with the boots', r1>100 && r1<160 && r2>200,
+       'single='+Math.round(r1)+' double='+Math.round(r2));
+  }
+  // T60: save roundtrip carries the new flags, broken cracks, wrecked cars
+  {
+    const s=createState();
+    s.breach=true; s.djump=true; breakCrack('road1'); destroyCar(7);
+    const d=serialize(s);
+    const s2=createState(); applySave(s2, d);
+    ok('T60 save roundtrip (breach/djump/cracks/cars)', s2.breach && s2.djump && crackBroken('road1') && destroyedCarIdxs().includes(7),
+       'breach='+s2.breach+' djump='+s2.djump);
+  }
   return {pass, fail, log};
 }
 const __host = (typeof window!=='undefined') ? window : globalThis;
@@ -2502,7 +2916,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.6.6 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.7.0 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
