@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.7)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.8)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -141,7 +141,7 @@
     <div class="panel">
       <h2>AREA 1 CLEAR — 脱出地点に到達</h2>
       <p id="clear-stats"></p>
-      <p>試作 v0.3.7 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
+      <p>試作 v0.3.8 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
       <button class="btn" id="btn-continue">▶ 探索を続ける</button>
       <button class="btn" id="btn-to-title">▶ タイトルへ戻る</button>
     </div>
@@ -150,7 +150,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.3.7</div>
+    <div id="version">prototype v0.3.8</div>
   </div>
 
   <pre id="testout"></pre>
@@ -165,7 +165,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.3.7
+   REDLINE AGENT — Backtrack Protocol  prototype v0.3.8
    Single-file Metroidvania slice: Area 1 "都会・夜"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -773,9 +773,9 @@ loadArt('crate','assets/crate.png');
 // Rei walk/run animation frames, cut from generated video. Each set
 // shares one canvas size; if ANY frame of a set fails, that set is not used
 // and drawRei falls back to the standing rei.png for it.
-// v0.3.7: Rei's standing/crouch/jump/fall art re-cut from generated
-// videos (same rendering as the walk/run/climb sets) so all poses depict
-// the same character; the walk set is 16 frames, the run set is 8.
+// v0.3.8: ALL of Rei's art regenerated from videos seeded with the
+// official Rei reference image, so every pose depicts Rei herself;
+// the walk set is 16 frames, the run set is 8.
 for(let i=0;i<16;i++) loadArt('rei-walk-'+i, 'assets/rei-walk-'+i+'.png');
 for(let i=0;i<8;i++) loadArt('rei-run-'+i,  'assets/rei-run-'+i+'.png');
 // Poses / enemy sets (measured meta; jump = rising pose, fall =
@@ -841,28 +841,28 @@ function drawRei(p){
     // (measured meta); each falls back to the standing pose (crouch then
     // keeps its 0.78 squash) when its art failed to load.
     let H=P_H*2;
-    let rec=IMG.rei, anchor=0.272, anim=false, noFlip=false;
+    let rec=IMG.rei, anchor=0.231, anim=false, noFlip=false;
     const aidx=Math.floor(p.walkT*0.75)%8;      // run set: 8 frames
     const widx=Math.floor(p.walkT*1.5)%16;      // walk set: 16 frames, same cycle length
     if(p.dashT>0 && artSetOk('rei-run-')){
-      rec=IMG['rei-run-'+aidx]; anchor=0.62; H=112.0; anim=true;   // run canvas feet anchor
+      rec=IMG['rei-run-'+aidx]; anchor=0.565; H=112.0; anim=true;   // run canvas feet anchor
     } else if(p.climb && IMG['rei-climb-0'].ok && IMG['rei-climb-1'].ok){
       // climb art is a BACK view (we see her back, rifle at her
       // side) — symmetric, so it is never mirrored by facing (noFlip).
       // H includes the raised arm; the body itself renders ~112 tall.
-      rec=IMG['rei-climb-'+(Math.floor(p.climbT*0.75)%2)]; anchor=0.514; H=130.0; anim=true; noFlip=true;
+      rec=IMG['rei-climb-'+(Math.floor(p.climbT*0.75)%2)]; anchor=0.693; H=130.2; anim=true; noFlip=true;
     } else if(!p.onGround && !p.climb && p.dashT<=0 && IMG['rei-jump'].ok){
       // rising pose (legs extended) while vy<0; descending pose
       // (legs reaching down) while falling, when its art loaded.
-      if(p.vy>=0 && IMG['rei-fall'].ok){ rec=IMG['rei-fall']; anchor=0.148; H=86.8; }
-      else { rec=IMG['rei-jump']; anchor=0.089; H=101.3; }
+      if(p.vy>=0 && IMG['rei-fall'].ok){ rec=IMG['rei-fall']; anchor=0.157; H=88.9; }
+      else { rec=IMG['rei-jump']; anchor=0.155; H=89.1; }
       anim=true;
     } else if(p.crouch && p.onGround && IMG['rei-crouch'].ok){
-      rec=IMG['rei-crouch']; anchor=0.22; H=80; anim=true; // real crouch pose, NO squash
+      rec=IMG['rei-crouch']; anchor=0.301; H=76.7; anim=true; // real crouch pose, NO squash
     } else if(p.landT>0 && p.onGround && Math.abs(p.vx)<=20 && !p.crouch && !p.climb && IMG['rei-crouch'].ok){
-      rec=IMG['rei-crouch']; anchor=0.22; H=80; anim=true; // landing dip
+      rec=IMG['rei-crouch']; anchor=0.301; H=76.7; anim=true; // landing dip
     } else if(Math.abs(p.vx)>20 && p.onGround && !p.climb && !p.crouch && artSetOkN('rei-walk-',16)){
-      rec=IMG['rei-walk-'+widx]; anchor=0.323; H=111.8; anim=true;  // walk canvas feet anchor
+      rec=IMG['rei-walk-'+widx]; anchor=0.44; H=110.9; anim=true;  // walk canvas feet anchor
     }
     const W=H*rec.img.naturalWidth/rec.img.naturalHeight;
     ctx.save(); ctx.translate(cx, feet); ctx.scale(noFlip?1:p.face,1);
@@ -870,10 +870,10 @@ function drawRei(p){
     if(!anim && p.crouch) ctx.scale(1,0.78);
     if(!anim && p.dashT>0) ctx.rotate(0.07); // run art already leans; no tilt on anim frames
     ctx.drawImage(rec.img, -anchor*W, -H, W, H);
-    if(!anim && p.muzzleT>0){ // flash at the standing art's rifle tip (x-frac 0.999, y-frac 0.329);
+    if(!anim && p.muzzleT>0){ // flash at the standing art's rifle tip (x-frac 0.998, y-frac 0.157);
       // skipped on anim frames (tip sits elsewhere per pose) — the shot tracer still shows.
       ctx.fillStyle='rgba(255,210,120,0.95)';
-      ctx.beginPath(); ctx.arc(0.727*W, -0.671*H, 6, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(0.767*W, -0.843*H, 6, 0, 7); ctx.fill();
     }
     ctx.restore();
     if(p.dashT>0){ // dash streaks
@@ -1831,7 +1831,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.7 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.8 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
