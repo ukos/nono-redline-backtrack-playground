@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.4.2)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.4.3)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -152,7 +152,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.4.2</div>
+    <div id="version">prototype v0.4.3</div>
   </div>
 
   <pre id="testout"></pre>
@@ -167,7 +167,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.4.2
+   REDLINE AGENT — Backtrack Protocol  prototype v0.4.3
    Single-file Metroidvania slice: Areas 1–2 "都会・夜／ジャングル"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -220,12 +220,10 @@ const SOLIDS = [
 const PLATFORMS = [
   {x:4180, y:580, w:180}, {x:2560, y:560, w:150},
   {x:940, y:560, w:120}, {x:3060, y:600, w:140},
-  // Area 2: ravine escape ledges — they protrude WEST from the east pit
-  // wall (face x=-300) into the pit air space, in <=95px rises, so a
-  // no-ability fall-in can always be climbed back out (v0.4.2 fix: the
-  // original pair extended east from the wall face, inside the bank,
-  // and could never be landed on from inside the pit)
-  {x:-430, y:915, w:130}, {x:-410, y:820, w:110}, {x:-430, y:730, w:130},
+  // (the ravine pit's escape is the vine ladder on its east wall — see
+  // LADDERS. Jump-height ledges were tried twice and failed real thumbs:
+  // a tapped jump is jump-cut to a ~46px rise, so no ledge spacing is
+  // both climbable and honest. A ladder has no such failure mode.)
   // Area 2: listening-post canopy (one-way, so the chimney top can be
   // entered from below and dropped through from above)
   {x:-2560, y:290, w:380},
@@ -240,6 +238,7 @@ const LADDERS = [
   {x:308,  y:380, w:30, h:320},   // street -> B1 roof
   {x:1490, y:700, w:30, h:310, exitX:1394},   // street hatch -> subway
   {x:2496, y:700, w:30, h:310, exitX:2420},   // pit floor -> street (west side only)
+  {x:-332, y:700, w:30, h:310, exitX:-250},   // ravine pit (jungle) -> east bank: vine ladder
   {x:3972, y:420, w:30, h:280},   // street -> B4 roof (behind sniper)
   {x:4822, y:460, w:30, h:240},   // street -> B5 roof
 ];
@@ -871,7 +870,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=045';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=046';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -887,6 +886,11 @@ loadArt('jungle-mid','assets/jungle-mid.jpg');
 loadArt('rei-wall','assets/rei-wall.png');
 loadArt('rubble','assets/rubble.png');
 loadArt('crate','assets/crate.png');
+loadArt('earth','assets/earth.jpg');
+loadArt('mosstop','assets/mosstop.png');
+loadArt('branch','assets/branch.png');
+loadArt('vine','assets/vine.png');
+loadArt('rock','assets/rock.png');
 // Rei walk/run animation frames, cut from generated video. Each set
 // shares one canvas size; if ANY frame of a set fails, that set is not used
 // and drawRei falls back to the standing rei.png for it.
@@ -1275,12 +1279,21 @@ function drawWorld(s, dt){
     ctx.beginPath(); ctx.moveTo(wx-3,slab.roof-58); ctx.lineTo(wx+47,slab.roof-58); ctx.lineTo(wx+22,slab.roof-76); ctx.closePath(); ctx.fill();
     ctx.fillRect(wx+6, slab.roof-18, 5, 18); ctx.fillRect(wx+33, slab.roof-18, 5, 18);
   }
-  // ---- Area 2 jungle geometry (code-drawn, dark mossy earth palette) ----
+  // ---- Area 2 jungle geometry: painted art (v0.4.3 — the user asked
+  // for objects as pictures, not flat code-drawn slabs). Every art path
+  // falls back to the old flat fills if its image failed to load. ----
+  const tileImg=(img,x,y,w,h,size)=>{
+    ctx.save(); ctx.beginPath(); ctx.rect(x,y,w,h); ctx.clip();
+    for(let dx=Math.floor(x/size)*size; dx<x+w; dx+=size)
+      for(let dy=Math.floor(y/size)*size; dy<y+h; dy+=size)
+        ctx.drawImage(img,dx,dy,size,size);
+    ctx.restore();
+  };
   for(const r of SOLIDS){
     if(r.x+r.w/2 >= -80) continue;
-    if(r.x===-2480){ // big-tree trunk: bark
-      ctx.fillStyle='#3d2c1c'; ctx.fillRect(r.x,r.y,r.w,r.h);
-      ctx.fillStyle='#543d26'; ctx.fillRect(r.x+6,r.y,7,r.h); ctx.fillRect(r.x+r.w-13,r.y,6,r.h);
+    if(r.x===-2480){ // big-tree trunk: earth texture under a bark wash
+      if(IMG.earth.ok){ tileImg(IMG.earth.img, r.x,r.y,r.w,r.h, 150); ctx.fillStyle='rgba(38,24,12,0.55)'; ctx.fillRect(r.x,r.y,r.w,r.h); }
+      else { ctx.fillStyle='#3d2c1c'; ctx.fillRect(r.x,r.y,r.w,r.h); ctx.fillStyle='#543d26'; ctx.fillRect(r.x+6,r.y,7,r.h); ctx.fillRect(r.x+r.w-13,r.y,6,r.h); }
       continue;
     }
     if(r.x===-2330){ // chimney rock: stone
@@ -1288,25 +1301,50 @@ function drawWorld(s, dt){
       ctx.fillStyle='#5d5d68'; ctx.fillRect(r.x,r.y,r.w,8);
       continue;
     }
-    // earth: dark mossy body, moss top edge, faint wet sheen
-    ctx.fillStyle='#1c2617'; ctx.fillRect(r.x,r.y,r.w,r.h);
-    ctx.fillStyle='#55793c'; ctx.fillRect(r.x,r.y,r.w,5);
-    ctx.fillStyle='rgba(170,225,140,0.06)'; ctx.fillRect(r.x,r.y+8,r.w,10);
+    if(IMG.earth.ok){
+      tileImg(IMG.earth.img, r.x,r.y,r.w,r.h, 190);
+      ctx.fillStyle='rgba(10,16,8,0.25)'; ctx.fillRect(r.x,r.y,r.w,r.h); // depth shade
+      if(IMG.mosstop.ok){ // mossy lip along the top edge, slices vary
+        ctx.save(); ctx.beginPath(); ctx.rect(r.x,r.y-15,r.w,21); ctx.clip();
+        for(let dx=Math.floor(r.x/260)*260; dx<r.x+r.w; dx+=260){
+          const sx=((dx*7)%2100+2100)%2100;
+          ctx.drawImage(IMG.mosstop.img, sx,0,560,220, dx, r.y-13, 260, 21);
+        }
+        ctx.restore();
+      } else { ctx.fillStyle='#55793c'; ctx.fillRect(r.x,r.y,r.w,5); }
+    } else {
+      ctx.fillStyle='#1c2617'; ctx.fillRect(r.x,r.y,r.w,r.h);
+      ctx.fillStyle='#55793c'; ctx.fillRect(r.x,r.y,r.w,5);
+      ctx.fillStyle='rgba(170,225,140,0.06)'; ctx.fillRect(r.x,r.y+8,r.w,10);
+    }
   }
-  // jungle one-way platforms: mossy branches
+  // jungle one-way platforms: mossy branch art (the log's top surface
+  // sits at ~30% of the image height, so drawing from pl.y-16 at h52
+  // puts the standing line on the log)
   for(const pl of PLATFORMS){
     if(pl.x >= -80) continue;
-    ctx.fillStyle='#2e2418'; ctx.fillRect(pl.x,pl.y,pl.w,9);
-    ctx.fillStyle='#5d8440'; ctx.fillRect(pl.x,pl.y,pl.w,3);
+    if(IMG.branch.ok){
+      ctx.save(); ctx.beginPath(); ctx.rect(pl.x, pl.y-18, pl.w, 58); ctx.clip();
+      for(let dx=pl.x; dx<pl.x+pl.w; dx+=220) ctx.drawImage(IMG.branch.img, dx, pl.y-16, 220, 52);
+      ctx.restore();
+    } else {
+      ctx.fillStyle='#2e2418'; ctx.fillRect(pl.x,pl.y,pl.w,9);
+      ctx.fillStyle='#5d8440'; ctx.fillRect(pl.x,pl.y,pl.w,3);
+    }
   }
-  // jungle rock props
+  // jungle rock props: boulder art, aspect kept, bottom-anchored
   for(const pr of PROPS){
     if(pr.x >= -80) continue;
-    ctx.fillStyle='#55555f'; ctx.beginPath();
-    ctx.moveTo(pr.x, pr.y+pr.h); ctx.lineTo(pr.x+pr.w*0.15, pr.y+pr.h*0.3);
-    ctx.lineTo(pr.x+pr.w*0.5, pr.y); ctx.lineTo(pr.x+pr.w*0.85, pr.y+pr.h*0.25);
-    ctx.lineTo(pr.x+pr.w, pr.y+pr.h); ctx.closePath(); ctx.fill();
-    ctx.fillStyle='rgba(190,220,150,0.20)'; ctx.fillRect(pr.x+pr.w*0.3, pr.y+4, pr.w*0.4, 4); // moss cap
+    if(IMG.rock.ok){
+      const dw=pr.w*1.3, dh=dw*1103/1493;
+      ctx.drawImage(IMG.rock.img, pr.x+pr.w/2-dw/2, pr.y+pr.h-dh, dw, dh);
+    } else {
+      ctx.fillStyle='#55555f'; ctx.beginPath();
+      ctx.moveTo(pr.x, pr.y+pr.h); ctx.lineTo(pr.x+pr.w*0.15, pr.y+pr.h*0.3);
+      ctx.lineTo(pr.x+pr.w*0.5, pr.y); ctx.lineTo(pr.x+pr.w*0.85, pr.y+pr.h*0.25);
+      ctx.lineTo(pr.x+pr.w, pr.y+pr.h); ctx.closePath(); ctx.fill();
+      ctx.fillStyle='rgba(190,220,150,0.20)'; ctx.fillRect(pr.x+pr.w*0.3, pr.y+4, pr.w*0.4, 4);
+    }
   }
   // listening post: zone marker + hut on the canopy
   ctx.fillStyle='rgba(80,200,160,0.10)'; ctx.fillRect(LISTENING_POST.x, LISTENING_POST.y-90, LISTENING_POST.w, LISTENING_POST.h+90);
@@ -1364,9 +1402,10 @@ function drawWorld(s, dt){
   // platforms
   ctx.fillStyle='#33476b';
   for(const pl of PLATFORMS){ if(pl.x<-80) continue; ctx.fillRect(pl.x,pl.y,pl.w,9); ctx.fillStyle='#5273ab'; ctx.fillRect(pl.x,pl.y,pl.w,3); ctx.fillStyle='#33476b'; }
-  // ladders
+  // ladders (the jungle one is a vine ladder, drawn as art)
   ctx.strokeStyle='#7d8db0'; ctx.lineWidth=3;
   for(const l of LADDERS){
+    if(l.x < -80 && IMG.vine && IMG.vine.ok){ ctx.drawImage(IMG.vine.img, l.x-8, l.y-6, l.w+16, l.h+12); continue; }
     ctx.beginPath(); ctx.moveTo(l.x+4,l.y); ctx.lineTo(l.x+4,l.y+l.h); ctx.moveTo(l.x+l.w-4,l.y); ctx.lineTo(l.x+l.w-4,l.y+l.h); ctx.stroke();
     ctx.lineWidth=2; ctx.beginPath();
     for(let y=l.y+10;y<l.y+l.h;y+=16){ ctx.moveTo(l.x+4,y); ctx.lineTo(l.x+l.w-4,y); }
@@ -1729,7 +1768,7 @@ function frame(now){
       clearOpen=true; syncPad();
       const sec=Math.round(S.t);
       $('clear-title').textContent='AREA 2 CLEAR — 傍受小屋に到達';
-      $('clear-note').textContent='試作 v0.4.2 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
+      $('clear-note').textContent='試作 v0.4.3 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
       $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ 壁蹴り取得済み';
       $('clear-wrap').style.display='flex';
     }
@@ -2197,22 +2236,28 @@ function runTests(){
     const b=run(0.20); // press 0.20s early: buffer (0.12s) expires first
     ok('T44b dash pressed 0.20s before cooldown end is dropped', b<0, 'firedAt='+b);
   }
-  // T45: ravine pit escape with NO abilities — spawn on the pit floor and
-  // climb the east-wall ledges back to the east bank on plain jumps.
-  // (Regression test for the v0.4.2 softlock the user hit on device:
-  // the original ledges extended east from the wall face, inside the
-  // bank, and could never be landed on from inside the pit.)
+  // T45: ravine pit escape with NO abilities — spawn on the pit floor,
+  // walk east to the vine ladder on the east wall, climb out onto the
+  // east bank. (Third iteration of this escape: the first ledges
+  // extended the wrong way from the wall face and were unreachable;
+  // the second set passed a hold-jump pilot but failed real thumbs —
+  // a tapped jump is jump-cut to a ~46px rise, under the 95px steps.
+  // A ladder has no jump-precision failure mode at all.)
   {
     const s=createState(); const p=s.player; // dash/wallkick both false
     p.x=-430; p.y=1010-P_H; p.onGround=true;
     let out=false;
     for(let i=0;i<2400 && !out;i++){
-      const inp=baseInp(); inp.right=true; inp.jumpHeld=true;
-      if(p.onGround) inp.jumpPressed=true;
+      const inp=baseInp();
+      if(p.climb){ inp.up=true; }
+      else if((p.y+pH(p))>710){
+        const cx=p.x+P_W/2; // head for the ladder (centre x=-317)
+        if(cx < -320) inp.right=true; else if(cx > -314) inp.left=true; else inp.up=true;
+      }
       stepWorld(s, inp, DT);
       if(p.onGround && (p.y+pH(p))===700 && p.x>-290) out=true;
     }
-    ok('T45 ravine pit escape on plain jumps (no abilities)', out,
+    ok('T45 ravine pit escape via the vine ladder (no abilities)', out,
        'x='+Math.round(p.x)+' feet='+(p.y+pH(p)));
   }
   return {pass, fail, log};
@@ -2224,7 +2269,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.4.2 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.4.3 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
