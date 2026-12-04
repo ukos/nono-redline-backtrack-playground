@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.7.0)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.8.0)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -154,7 +154,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.7.0</div>
+    <div id="version">prototype v0.8.0</div>
   </div>
 
   <pre id="testout"></pre>
@@ -169,7 +169,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.7.0
+   REDLINE AGENT — Backtrack Protocol  prototype v0.8.0
    Single-file Metroidvania slice: Areas 1–2 "都会・夜／ジャングル"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -219,6 +219,10 @@ const SOLIDS = [
   {x:4400, y:460, w:500, h:26},           // B5
   // world edge walls
   {x:-2680, y:0, w:40, h:2980}, {x:5280, y:0, w:40, h:1080}, {x:23800, y:0, w:40, h:2980},
+  // Area 4 (desert): ground, the great cliff + its lip, watchtower legs + top slab
+  {x:11900, y:1780, w:11900, h:80},
+  {x:19000, y:1430, w:4800, h:350}, {x:18880, y:1430, w:120, h:26},
+  {x:14940, y:1330, w:300, h:26},   // (tower legs are drawn, not solid: the step arcs pass between them)
   // ---- under-city fill (Area 3/4 ceiling slab, y1080..1220; gap = entry shaft) ----
   {x:-200, y:1080, w:808, h:140}, {x:718, y:1080, w:23322, h:140},
   // ---- under-jungle earth + under-desert earth (seal the void bands) ----
@@ -247,6 +251,8 @@ const SOLIDS = [
 ];
 // One-way platforms {x,y,w}
 const PLATFORMS = [
+  {x:14740, y:1662, w:140}, {x:15020, y:1544, w:140}, {x:15260, y:1426, w:140},   // watchtower steps
+  {x:18660, y:1660, w:160},           // mid platform under the great cliff's lip
   {x:4180, y:580, w:180}, {x:2560, y:560, w:150},
   {x:940, y:560, w:120}, {x:3060, y:600, w:140},
   // (the ravine pit's escape is the vine ladder on its east wall — see
@@ -289,6 +295,8 @@ const CARS = [
 ];
 // Cover props on roofs (AC units) — block shots geometrically
 const PROPS = [
+  {x:13500, y:1730, w:180, h:50}, {x:16200, y:1710, w:220, h:70}, {x:17200, y:1730, w:180, h:50},   // desert dunes
+  {x:21500, y:1380, w:220, h:50},           // plateau dune
   {x:1180, y:386, w:56, h:44}, {x:1980, y:356, w:56, h:44},
   {x:3880, y:376, w:56, h:44}, {x:4620, y:416, w:56, h:44},
   // Area 2: rock cover (standable, shot-blocking)
@@ -324,13 +332,22 @@ function applyCars(idxs){ for(const i of (idxs||[])) destroyCar(i); }
 const SAFEHOUSE = {x:120, y:644, w:170, h:56};
 const SAFEHOUSES = [ SAFEHOUSE,
   {x:6600, y:1724, w:170, h:56},   // Area 3, west of the heavy arena
+  {x:14500, y:1724, w:170, h:56},   // Area 4, west of the watchtower
 ];
 const EXTRACTION = {x:4980, y:644, w:240, h:56};
 const DASH_ITEM = {x:1900, y:342, w:28, h:28};   // on B3 roof (top=400), west of the AC prop
 const WALL_ITEM = {x:-1524, y:952, w:28, h:28};   // gear cave floor (top=1010), under the shaft
+const DJUMP_ITEM = {x:15076, y:1272, w:28, h:28};   // watchtower top slab (top=1330)
 const LISTENING_POST = {x:-2540, y:234, w:340, h:56};   // on the canopy (top=290), Area 2 goal
 
 const ENEMY_DEFS = [
+  {id:'r1', type:'runner', x:13400, minX:12800, maxX:14200, floorY:1780},
+  {id:'a12', type:'agent', x:15600, minX:15200, maxX:16000, floorY:1780},
+  {id:'L2', type:'launcher', x:17400, minX:17000, maxX:17900, floorY:1780, hp:2},
+  {id:'r2', type:'runner', x:18300, minX:18000, maxX:18850, floorY:1780},
+  {id:'s5', type:'sniper', x:15320, floorY:1426, zone:{x0:14400, x1:15800, levelY:1780}},
+  {id:'r3', type:'runner', x:22000, minX:21400, maxX:22800, floorY:1430},
+  {id:'a13', type:'agent', x:23000, minX:22600, maxX:23400, floorY:1430},
   {id:'a1', type:'agent',  x:1150, minX:1040, maxX:1360, floorY:700},
   {id:'a2', type:'agent',  x:2050, minX:1880, maxX:2260, floorY:1010},
   {id:'a3', type:'agent',  x:3150, minX:3040, maxX:3320, floorY:700},
@@ -363,6 +380,7 @@ const PICKUPS = [
   {id:'hp2', x:2300, y:968, taken:false},   // subway east, near rubble
   {id:'hpup1', x:3060, y:968, taken:false, kind:'maxhp'},   // vault room (breaker revisit)
   {id:'cache2', x:-1980, y:248, taken:false},               // canopy extension (breaker revisit)
+  {id:'hp3', x:23200, y:1388, taken:false},                  // desert plateau, far east
 ];
 
 /* ---------------- Physics constants ---------------- */
@@ -807,7 +825,7 @@ function playerShoot(s){
   const endX = best? enemyRect(best).x+13 : missX;
   const endY = best? enemyRect(best).y+27 : my;
   s.tracers.push({x1:mx,y1:my,x2:endX,y2:endY,t:0.06});
-  if(best){ best.hp-=1; if(best.hp<=0){ best.alive=false; s.kills++; startDeath(best); } }
+  if(best && !(best.type==='runner' && best.ducking)){ best.hp-=1; if(best.hp<=0){ best.alive=false; s.kills++; startDeath(best); } }
   return best;
 }
 /* Death state: `alive` flips false at the death moment exactly as
@@ -924,6 +942,12 @@ function stepEnemies(s, dt){
         e.x += e.dir*30*dt; e.walkT+=dt*30*0.045;
         if(e.x<e.minX){ e.x=e.minX; e.dir=1; } if(e.x>e.maxX){ e.x=e.maxX; e.dir=-1; }
       }
+    } else if(e.type==='runner'){
+      // runner (HP1): fast patrol; ducks in a fixed cycle — shots taken
+      // while it is ducking pass over it. Contact still hurts.
+      e.duckT=(e.duckT||0)+dt; e.ducking=((e.duckT%1.6)>1.2);
+      e.moving=true; e.x += e.dir*150*dt; e.walkT+=dt*150*0.045;
+      if(e.x<e.minX){ e.x=e.minX; e.dir=1; } if(e.x>e.maxX){ e.x=e.maxX; e.dir=-1; }
     } else if(e.type==='sniper'){
       // laser gate: warn (laser locked on player) -> fire after 1.2s if still exposed
       const inZone = pcx>e.zone.x0 && pcx<e.zone.x1 && Math.abs((p.y+pH(p))-e.zone.levelY)<70 && !p.dead;
@@ -1009,6 +1033,8 @@ function stepWorld(s, inp, dt){
   if(!s.breach && s.breachItem && rectsOverlap(playerRect(p), {x:s.breachItem.x, y:s.breachItem.y, w:28, h:28})){
     s.breach=true; s.breachItem=null; s.justGotBreach=true; s.cleared3=true; s.justCleared3=true; s.dirty=true;
   }
+  // boost boots on the watchtower: double jump + AREA 4 CLEAR
+  if(!s.djump && rectsOverlap(playerRect(p), DJUMP_ITEM)){ s.djump=true; s.justGotDjump=true; s.cleared4=true; s.justCleared4=true; s.dirty=true; }
   // crumbling platforms: stood on -> shake -> fall -> return
   for(const c of s.crumbles){
     if(c.phase==='idle' && p.onGround && Math.abs((p.y+pH(p))-c.y)<2 && p.x+P_W>c.x && p.x<c.x+c.w){ c.phase='shaking'; c.t=0; }
@@ -1170,6 +1196,7 @@ loadArt('subway','assets/subway.jpg');
 loadArt('jungle-bg','assets/jungle-bg.jpg');
 loadArt('rockwall','assets/rockwall.jpg');
 loadArt('warzone-bg','assets/warzone-bg.jpg');
+loadArt('desert-bg','assets/desert-bg.jpg');
 loadArt('jungle-mid','assets/jungle-mid.jpg');
 loadArt('rei-wall','assets/rei-wall.png');
 loadArt('rei-prone','assets/rei-prone.png');
@@ -1427,7 +1454,7 @@ function corpseAlpha(e){
 }
 function drawAgent(e){
   const er=enemyRect(e), cx=er.x+13, feet=e.floorY;
-  const K = e.type==='heavy'? 1.3 : 1; // the heavy reads bigger than a standard agent
+  const K = e.type==='heavy'? 1.3 : (e.type==='runner'? (e.ducking? 0.78 : 0.95) : 1); // heavy bigger; a ducking runner reads low
   if(!e.alive && e.dead){
     // corpse: play the fall set for this enemy's pattern (frames at 0.14s),
     // then hold frame 3 while corpseAlpha fades it out. Anchored at the death
@@ -1535,8 +1562,8 @@ function drawWorld(s, dt){
       ctx.restore();
     };
     if(pcy>1150){
-      // lower bands: the war zone (and later areas) get their own backdrop
-      drawSpan(IMG['warzone-bg'], 0.3, 0, VW);
+      // lower bands: war zone west, desert east of x=11900
+      drawSpan(IMG[(camX+VW/2>=11900)? 'desert-bg' : 'warzone-bg'], 0.3, 0, VW);
       ctx.save(); ctx.scale(SCALE,SCALE);
       ctx.fillStyle='rgba(24,14,4,0.30)'; ctx.fillRect(0,0,VW,VH);
       ctx.restore();
@@ -1708,6 +1735,25 @@ function drawWorld(s, dt){
     ctx.restore();
     ctx.fillStyle='#b9ffe9'; ctx.font='bold 11px sans-serif'; ctx.textAlign='center';
     ctx.fillText('軽量装備', WALL_ITEM.x+14, WALL_ITEM.y-16); ctx.textAlign='left';
+  }
+  // watchtower legs (visual only)
+  ctx.fillStyle='#4a4238'; ctx.fillRect(14948, 1356, 28, 424); ctx.fillRect(15212, 1356, 28, 424);
+  ctx.fillStyle='#6a5f4c'; ctx.fillRect(14948, 1356, 28, 5); ctx.fillRect(15212, 1356, 28, 5);
+  ctx.strokeStyle='rgba(0,0,0,0.35)'; ctx.lineWidth=2;
+  for(const lx of [14948,15212]){ for(let ly=1420; ly<1780; ly+=90){ ctx.beginPath(); ctx.moveTo(lx,ly); ctx.lineTo(lx+28,ly); ctx.stroke(); } }
+  // boost boots (watchtower top), mirroring the wall item's presentation
+  if(!s.djump){
+    const bobJ=Math.sin(s.t*3+2)*4;
+    ctx.fillStyle='#1d2a44'; ctx.fillRect(DJUMP_ITEM.x-8, DJUMP_ITEM.y+50, 44, 8);
+    ctx.save(); ctx.translate(DJUMP_ITEM.x+14, DJUMP_ITEM.y+12+bobJ);
+    ctx.shadowColor='#ffd76a'; ctx.shadowBlur=16;
+    ctx.strokeStyle='#ffd76a'; ctx.lineWidth=3; ctx.lineJoin='round';
+    ctx.beginPath(); ctx.moveTo(-10,-12); ctx.lineTo(-10,6); ctx.lineTo(2,6); ctx.stroke();   // left boot
+    ctx.beginPath(); ctx.moveTo(6,-12); ctx.lineTo(6,6); ctx.lineTo(14,6); ctx.stroke();      // right boot
+    ctx.beginPath(); ctx.moveTo(-8,12); ctx.lineTo(-2,9); ctx.moveTo(8,12); ctx.lineTo(13,9); ctx.stroke(); // thruster ticks
+    ctx.restore();
+    ctx.fillStyle='#ffe9b0'; ctx.font='bold 11px sans-serif'; ctx.textAlign='center';
+    ctx.fillText('ブーストブーツ', DJUMP_ITEM.x+14, DJUMP_ITEM.y-16); ctx.textAlign='left';
   }
   // solids (grounds/walls)
   for(const r of SOLIDS){
@@ -2222,6 +2268,7 @@ function frame(now){
     if(S.justGotDash){ S.justGotDash=false; S.dirty=true; toast('⚡ DASH BOOST 取得！ — Shift／左右フリックでダッシュ', 3400); }
     if(S.justGotWallkick){ S.justGotWallkick=false; S.dirty=true; toast('👢 軽量装備 取得！ — 壁に張り付いてジャンプを繰り返すと壁蹴りで登れる', 3400); }
     if(S.justGotBreach){ S.justGotBreach=false; S.dirty=true; toast('💥 破砕弾 取得！ — ヒビの入った壁・シャッターを撃つと壊せる', 3400); }
+    if(S.justGotDjump){ S.justGotDjump=false; S.dirty=true; toast('🥾 ブーストブーツ 取得！ — 空中でもう一度ジャンプできる', 3400); }
     if(S.justHealed){ S.justHealed=false; toast('✚ 回復した', 1400); }
     if(S.justSaved){
       S.justSaved=false; storageSave(S); S.dirty=false;
@@ -2253,6 +2300,15 @@ function frame(now){
       $('clear-title').textContent='AREA 3 CLEAR — 破砕弾を入手';
       $('clear-note').textContent='ヒビ壁が開きます。地下鉄・東の金庫室と、傍受小屋の先も開きました。東へ進むと「砂漠」です。';
       $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ 破砕弾取得済み';
+      $('clear-wrap').style.display='flex';
+    }
+    if(S.justCleared4){
+      S.justCleared4=false; storageSave(S);
+      clearOpen=true; syncPad();
+      const sec=Math.round(S.t);
+      $('clear-title').textContent='AREA 4 CLEAR — ブーストブーツを入手';
+      $('clear-note').textContent='二段ジャンプで大段差を越えられます。東の台地の先は、ワイヤーの街「中東の街並み」へ続きます。';
+      $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ 二段ジャンプ取得済み';
       $('clear-wrap').style.display='flex';
     }
     if(S.dirty && S.inSafeHouse) storageSave(S);
@@ -2907,6 +2963,82 @@ function runTests(){
     ok('T60 save roundtrip (breach/djump/cracks/cars)', s2.breach && s2.djump && crackBroken('road1') && destroyedCarIdxs().includes(7),
        'breach='+s2.breach+' djump='+s2.djump);
   }
+  // T61: the watchtower ascent (single jumps only) reaches the boost boots
+  {
+    const s=createState(); const p=s.player;
+    s.enemies.find(e=>e.id==='s5').alive=false;   // the tower sniper is dealt with first
+    const feet=()=>p.y+P_H;
+    const climbTo=(topY, dir, takeoffX)=>{
+      // walk to the takeoff point on the current footing, then jump across
+      let jumped=false;
+      for(let i=0;i<240;i++){
+        const inp={...baseInp(), jumpHeld:true};
+        if(dir>0) inp.right=true; else inp.left=true;
+        if(!jumped && p.onGround && (dir>0? p.x>=takeoffX : p.x<=takeoffX)){ inp.jumpPressed=true; jumped=true; }
+        stepWorld(s, inp, DT);
+        if(jumped && p.onGround && feet()===topY) return true;
+        if(jumped && p.onGround && i>60) return false;
+      }
+      return false;
+    };
+    p.x=14690; p.y=1780-P_H;
+    for(let i=0;i<30;i++) stepWorld(s, baseInp(), DT);
+    const a=climbTo(1662, 1, 14655), b=a&&climbTo(1544, 1, 14845), c=b&&climbTo(1426, 1, 15125), d=c&&climbTo(1330, -1, 15295);
+    let got=false;
+    if(d){ for(let i=0;i<240 && !s.djump;i++){ stepWorld(s, {...baseInp(), left:true}, DT); if(p.x<14960) break; }
+           for(let i=0;i<240 && !s.djump;i++){ stepWorld(s, {...baseInp(), right:true}, DT); }
+           got=s.djump; }
+    ok('T61 watchtower ascent grants the boost boots (djump + cleared4)', a&&b&&c&&d&&got&&s.cleared4,
+       'p1='+a+' p2='+b+' p3='+c+' slab='+d+' djump='+s.djump);
+  }
+  // T62: the great cliff — the mid platform alone is not enough; a double jump crests the lip
+  {
+    const tryCliff=(withDjump)=>{
+      const s=createState(); const p=s.player; s.djump=withDjump;
+      p.x=18690; p.y=1660-P_H;
+      for(let i=0;i<20;i++) stepWorld(s, baseInp(), DT);
+      let crested=false, jumped2=false;
+      for(let i=0;i<360;i++){
+        const inp={...baseInp(), right:true, jumpHeld:true};
+        if(i===2) inp.jumpPressed=true;
+        if(withDjump && !jumped2 && i>2 && !p.onGround && p.vy>-40){ inp.jumpPressed=true; jumped2=true; }
+        stepWorld(s, inp, DT);
+        if(p.onGround && p.y+P_H===1430 && p.x>18880) crested=true;
+      }
+      return crested;
+    };
+    const noD=tryCliff(false), withD=tryCliff(true);
+    ok('T62 great cliff needs the double jump', !noD && withD, 'noDjump='+noD+' withDjump='+withD);
+  }
+  // T63: a ducking runner cannot be hit; standing tall it can
+  {
+    const s=createState(); const p=s.player;
+    const r=s.enemies.find(e=>e.id==='r1');
+    r.x=13400; p.x=13150; p.y=1780-P_H; p.face=1;
+    r.duckT=1.29;
+    stepWorld(s, baseInp(), DT);   // one tick: duckT crosses into the duck window
+    const ducking=r.ducking===true;
+    p.shootCd=0; playerShoot(s);
+    const hpAfterDuckShot=r.hp;
+    r.duckT=0.5; stepWorld(s, baseInp(), DT);
+    const standing=r.ducking===false;
+    p.shootCd=0; playerShoot(s);
+    ok('T63 runner evades while ducking, hit while standing', ducking && hpAfterDuckShot===1 && standing && r.hp===0 && !r.alive,
+       'ducking='+ducking+' hpDuck='+hpAfterDuckShot+' standing='+standing+' hpEnd='+r.hp);
+  }
+  // T64: cleared4 survives a save roundtrip
+  {
+    const s=createState(); s.djump=true; s.cleared4=true;
+    const s2=createState(); applySave(s2, serialize(s));
+    ok('T64 save roundtrip (cleared4)', s2.djump && s2.cleared4, 'djump='+s2.djump+' cleared4='+s2.cleared4);
+  }
+  // T65: desert placement sanity — plateau enemies stand on the cliff block, tower item over its slab
+  {
+    const hasTop=(x,y)=>SOLIDS.some(r=>x>=r.x && x<r.x+r.w && r.y===y);
+    const r3=ENEMY_DEFS.find(e=>e.id==='r3'), a13=ENEMY_DEFS.find(e=>e.id==='a13');
+    ok('T65 desert placement (plateau floor / tower item)', hasTop(22000,1430) && hasTop(23000,1430) && r3.floorY===1430 && a13.floorY===1430 && hasTop(15090,1330),
+       'plateau='+(hasTop(22000,1430)&&hasTop(23000,1430))+' slab='+hasTop(15090,1330));
+  }
   return {pass, fail, log};
 }
 const __host = (typeof window!=='undefined') ? window : globalThis;
@@ -2916,7 +3048,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.7.0 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.8.0 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
