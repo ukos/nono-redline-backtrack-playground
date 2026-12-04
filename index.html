@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.10)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.11)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -141,7 +141,7 @@
     <div class="panel">
       <h2>AREA 1 CLEAR — 脱出地点に到達</h2>
       <p id="clear-stats"></p>
-      <p>試作 v0.3.10 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
+      <p>試作 v0.3.11 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
       <button class="btn" id="btn-continue">▶ 探索を続ける</button>
       <button class="btn" id="btn-to-title">▶ タイトルへ戻る</button>
     </div>
@@ -150,7 +150,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.3.10</div>
+    <div id="version">prototype v0.3.11</div>
   </div>
 
   <pre id="testout"></pre>
@@ -165,7 +165,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.3.10
+   REDLINE AGENT — Backtrack Protocol  prototype v0.3.11
    Single-file Metroidvania slice: Area 1 "都会・夜"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -496,7 +496,13 @@ function playerShoot(s){
   const p=s.player;
   if(p.shootCd>0 || p.climb) return null;
   p.shootCd=0.22; p.muzzleT=0.07;
-  const mx=p.x+P_W/2 + p.face*(P_W/2+6), my=p.y+20;
+  // Shot origin = the rifle muzzle in the drawn art (Rei is drawn at 2x
+  // her hitbox, feet-anchored): standing muzzle ~39px ahead of center and
+  // ~94px above the feet; crouched ~30px ahead, ~52px above the feet.
+  // Matches the muzzle-flash position in drawRei.
+  const feet=p.y+(p.crouch?P_H_CROUCH:P_H), cx=p.x+P_W/2;
+  const mx = p.crouch ? cx+p.face*30 : cx+p.face*39;
+  const my = p.crouch ? feet-52 : feet-94;
   let best=null, bestD=1e9;
   for(const e of s.enemies){
     if(!e.alive) continue;
@@ -1567,7 +1573,7 @@ function runTests(){
     const er=enemyRect(sn), sx=er.x+13, sy=er.y+24;
     p.x=3120; p.crouch=true; p.y=700-P_H_CROUCH;
     ok('T3a crouched behind car = covered', playerCovered(s,sx,sy)===true);
-    // v0.3.10: the taller van (2960..3210, top=582) now covers x=2830 as
+    // The taller van (2960..3210, top=582) now covers x=2830 as
     // well; the nearest exposed spot west of it is x=2755 (2756+ covered).
     p.crouch=false; p.x=2755; p.y=700-P_H;
     ok('T3b standing in open street = exposed', playerCovered(s,sx,sy)===false);
@@ -1624,7 +1630,7 @@ function runTests(){
     const downOk=Math.abs((p.y+pH(p))-1010)<4;
     const up=baseInp(); up.up=true;
     for(let i=0;i<200;i++) stepWorld(s, up, DT);
-    // v0.3.10: the hatch exit (x=1394) now has the van (1220..1470,
+    // The hatch exit (x=1394) now has the van (1220..1470,
     // top=582) parked over it, so the player surfaces ONTO the van roof
     // (feet=582) instead of the street (700). Round trip itself unchanged.
     ok('T9 hatch: street -> subway -> street', downOk && Math.abs((p.y+pH(p))-582)<4 && Math.round(p.x)===1394,
@@ -1855,7 +1861,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.10 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.11 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
