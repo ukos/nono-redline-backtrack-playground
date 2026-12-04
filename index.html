@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.10.0)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.10.1)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -134,8 +134,6 @@
       <h2>MAP — 全エリア</h2>
       <canvas id="mapcanvas" width="520" height="264"></canvas>
       <div id="gate-list"></div>
-      <p style="margin-top:12px">操作：←→／AD 移動、上／W ジャンプ、下／S しゃがむ・降りる、Shift／X ダッシュ、Z／J 射撃、M マップ。梯子は上下キー。車の陰（しゃがむ／密着）がスナイパーのレーザーを遮ります。下を押し続けると伏せ（最も低い姿勢）になり、這って移動できます。伏せ中は「ロック」ボタン（キー L）で射線モード：スティック上下（キー ↑↓）で撃つ角度を変えられます。</p>
-      <p id="help-wallkick" style="display:none">壁蹴り（軽量装備）：空中で壁に張り付きながらジャンプを繰り返すと、壁を蹴って登れます。</p>
       <button class="btn" id="btn-map-close">▶ マップを閉じる</button>
       <button class="btn danger" id="btn-reset">⚠ セーブデータを削除して最初から</button>
     </div>
@@ -154,7 +152,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.10.0</div>
+    <div id="version">prototype v0.10.1</div>
   </div>
 
   <pre id="testout"></pre>
@@ -169,7 +167,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.10.0
+   REDLINE AGENT — Backtrack Protocol  prototype v0.10.1
    Single-file Metroidvania slice: Areas 1–2 "都会・夜／ジャングル"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -2263,11 +2261,16 @@ $('title').addEventListener('pointerdown', startGame);
 $('btn-continue').addEventListener('click', ()=>{ clearOpen=false; $('clear-wrap').style.display='none'; syncPad(); });
 $('btn-to-title').addEventListener('click', ()=>{ clearOpen=false; $('clear-wrap').style.display='none';
   started=false; $('hud').style.display='none'; $('title').style.display='flex'; syncPad(); });
-function openMap(){ mapOpen=true; $('map-wrap').style.display='flex'; $('help-wallkick').style.display = S.wallkick? 'block':'none'; drawMap(S); syncPad(); }
+function openMap(){ mapOpen=true; $('map-wrap').style.display='flex'; drawMap(S); syncPad(); }
 function closeMap(){ mapOpen=false; $('map-wrap').style.display='none'; syncPad(); }
 $('btn-map').addEventListener('click', ()=>{ if(started) openMap(); });
 $('btn-map-close').addEventListener('click', closeMap);
-$('btn-reset').addEventListener('click', ()=>{ storageClear(); location.reload(); });
+$('btn-reset').addEventListener('click', ()=>{
+  if(!confirm('セーブデータを削除して、最初からやり直しますか？')) return;
+  if(!confirm('本当に削除しますか？ 取得した装備やクリア状況もすべて消えます。')) return;
+  if(!confirm('最後の確認です。セーブデータを削除しますか？ この操作は取り消せません。')) return;
+  storageClear(); location.reload();
+});
 
 /* ---------------- Input: keyboard ---------------- */
 const keys={}; let jumpPulse=false, dashPulse=false, shootPulse=false, dashPulseDir=0;
@@ -3341,7 +3344,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.10.0 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.10.1 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
