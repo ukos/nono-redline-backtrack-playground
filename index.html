@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.5.0)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.5.1)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -154,7 +154,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.5.0</div>
+    <div id="version">prototype v0.5.1</div>
   </div>
 
   <pre id="testout"></pre>
@@ -169,7 +169,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.5.0
+   REDLINE AGENT — Backtrack Protocol  prototype v0.5.1
    Single-file Metroidvania slice: Areas 1–2 "都会・夜／ジャングル"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -620,11 +620,11 @@ function stepPlayer(s, inp, dt){
 function enemyRect(e){ return {x:e.x-13, y:e.floorY-54, w:26, h:54}; }
 // The rifle muzzle in world coords, per pose — measured on the drawn
 // art (feet-anchored, ~2x hitbox scale): stand 55 ahead / 89 up,
-// crouch 32 / 55, prone 73 / 26.
+// crouch 27 / 46, prone 65 / 23.
 function muzzlePos(p){
   const feet=p.y+pH(p), cx=p.x+P_W/2;
-  if(p.prone) return {x:cx+p.face*73, y:feet-26};
-  if(p.crouch) return {x:cx+p.face*32, y:feet-55};
+  if(p.prone) return {x:cx+p.face*65, y:feet-23};
+  if(p.crouch) return {x:cx+p.face*27, y:feet-46};
   return {x:cx+p.face*55, y:feet-89};
 }
 // Free-ray shot used by the lock-aim: step along the direction until a
@@ -952,7 +952,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=050';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=051';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -1091,13 +1091,14 @@ function drawRei(p){
       else { rec=IMG['rei-jump']; anchor=0.155; H=89.1; }
       anim=true;
     } else if(p.prone && p.onGround && IMG['rei-prone'].ok){
-      // prone art: drawH set by the head invariant (head renders the
-      // same 18.9px as the standing pose); anchor at the hips
-      rec=IMG['rei-prone']; anchor=0.407; H=47.1; anim=true;
+      // prone art scale: matched by eye against the standing pose
+      // (art-height / hitbox-height ratio in line with the other
+      // poses); anchor at the hips
+      rec=IMG['rei-prone']; anchor=0.407; H=42; anim=true;
     } else if(p.crouch && p.onGround && IMG['rei-crouch'].ok){
-      rec=IMG['rei-crouch']; anchor=0.301; H=80.8; anim=true; // real crouch pose, NO squash
+      rec=IMG['rei-crouch']; anchor=0.301; H=68; anim=true; // real crouch pose, NO squash
     } else if(p.landT>0 && p.onGround && Math.abs(p.vx)<=20 && !p.crouch && !p.climb && IMG['rei-crouch'].ok){
-      rec=IMG['rei-crouch']; anchor=0.301; H=80.8; anim=true; // landing dip
+      rec=IMG['rei-crouch']; anchor=0.301; H=68; anim=true; // landing dip
     } else if(Math.abs(p.vx)>20 && p.onGround && !p.climb && !p.crouch && artSetOkN('rei-walk-',16)){
       rec=IMG['rei-walk-'+widx]; anchor=0.342; H=104.5; anim=true;  // walk canvas head-axis anchor
     }
@@ -1367,7 +1368,7 @@ function drawWorld(s, dt){
     ctx.beginPath(); ctx.moveTo(wx-3,slab.roof-58); ctx.lineTo(wx+47,slab.roof-58); ctx.lineTo(wx+22,slab.roof-76); ctx.closePath(); ctx.fill();
     ctx.fillRect(wx+6, slab.roof-18, 5, 18); ctx.fillRect(wx+33, slab.roof-18, 5, 18);
   }
-  // ---- Area 2 jungle geometry: painted art (v0.5.0 — the user asked
+  // ---- Area 2 jungle geometry: painted art (v0.5.1 — the user asked
   // for objects as pictures, not flat code-drawn slabs). Every art path
   // falls back to the old flat fills if its image failed to load. ----
   const tileImg=(img,x,y,w,h,size)=>{
@@ -1825,7 +1826,7 @@ function resetPad(){
   stickReset(); resetJumpBtn(); resetShootBtn(); resetDashBtn();
   pad.jumpEdge=false; pad.dashEdge=false;
 }
-// Safety nets for lost pointer releases (v0.5.0): iOS Safari can drop a
+// Safety nets for lost pointer releases (v0.5.1): iOS Safari can drop a
 // pointerup/pointercancel pair entirely — a long-press callout or a
 // system gesture steals the touch — leaving the stick "locked" with its
 // last tilt applied while new touches are rejected (stickPid stays set).
@@ -1893,7 +1894,7 @@ function frame(now){
       clearOpen=true; syncPad();
       const sec=Math.round(S.t);
       $('clear-title').textContent='AREA 2 CLEAR — 傍受小屋に到達';
-      $('clear-note').textContent='試作 v0.5.0 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
+      $('clear-note').textContent='試作 v0.5.1 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
       $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ 壁蹴り取得済み';
       $('clear-wrap').style.display='flex';
     }
@@ -2446,7 +2447,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.5.0 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.5.1 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
