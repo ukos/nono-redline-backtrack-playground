@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.4.1)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.4.2)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -152,7 +152,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.4.1</div>
+    <div id="version">prototype v0.4.2</div>
   </div>
 
   <pre id="testout"></pre>
@@ -167,7 +167,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.4.1
+   REDLINE AGENT — Backtrack Protocol  prototype v0.4.2
    Single-file Metroidvania slice: Areas 1–2 "都会・夜／ジャングル"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -220,8 +220,12 @@ const SOLIDS = [
 const PLATFORMS = [
   {x:4180, y:580, w:180}, {x:2560, y:560, w:150},
   {x:940, y:560, w:120}, {x:3060, y:600, w:140},
-  // Area 2: ravine escape ledges (east pit wall only — back up to the east bank)
-  {x:-300, y:880, w:110}, {x:-260, y:790, w:100},
+  // Area 2: ravine escape ledges — they protrude WEST from the east pit
+  // wall (face x=-300) into the pit air space, in <=95px rises, so a
+  // no-ability fall-in can always be climbed back out (v0.4.2 fix: the
+  // original pair extended east from the wall face, inside the bank,
+  // and could never be landed on from inside the pit)
+  {x:-430, y:915, w:130}, {x:-410, y:820, w:110}, {x:-430, y:730, w:130},
   // Area 2: listening-post canopy (one-way, so the chimney top can be
   // entered from below and dropped through from above)
   {x:-2560, y:290, w:380},
@@ -867,7 +871,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=044';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=045';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -1725,7 +1729,7 @@ function frame(now){
       clearOpen=true; syncPad();
       const sec=Math.round(S.t);
       $('clear-title').textContent='AREA 2 CLEAR — 傍受小屋に到達';
-      $('clear-note').textContent='試作 v0.4.1 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
+      $('clear-note').textContent='試作 v0.4.2 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
       $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ 壁蹴り取得済み';
       $('clear-wrap').style.display='flex';
     }
@@ -2193,6 +2197,24 @@ function runTests(){
     const b=run(0.20); // press 0.20s early: buffer (0.12s) expires first
     ok('T44b dash pressed 0.20s before cooldown end is dropped', b<0, 'firedAt='+b);
   }
+  // T45: ravine pit escape with NO abilities — spawn on the pit floor and
+  // climb the east-wall ledges back to the east bank on plain jumps.
+  // (Regression test for the v0.4.2 softlock the user hit on device:
+  // the original ledges extended east from the wall face, inside the
+  // bank, and could never be landed on from inside the pit.)
+  {
+    const s=createState(); const p=s.player; // dash/wallkick both false
+    p.x=-430; p.y=1010-P_H; p.onGround=true;
+    let out=false;
+    for(let i=0;i<2400 && !out;i++){
+      const inp=baseInp(); inp.right=true; inp.jumpHeld=true;
+      if(p.onGround) inp.jumpPressed=true;
+      stepWorld(s, inp, DT);
+      if(p.onGround && (p.y+pH(p))===700 && p.x>-290) out=true;
+    }
+    ok('T45 ravine pit escape on plain jumps (no abilities)', out,
+       'x='+Math.round(p.x)+' feet='+(p.y+pH(p)));
+  }
   return {pass, fail, log};
 }
 const __host = (typeof window!=='undefined') ? window : globalThis;
@@ -2202,7 +2224,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.4.1 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.4.2 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
