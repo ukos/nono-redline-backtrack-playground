@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.12)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.13)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -141,7 +141,7 @@
     <div class="panel">
       <h2>AREA 1 CLEAR — 脱出地点に到達</h2>
       <p id="clear-stats"></p>
-      <p>試作 v0.3.12 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
+      <p>試作 v0.3.13 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
       <button class="btn" id="btn-continue">▶ 探索を続ける</button>
       <button class="btn" id="btn-to-title">▶ タイトルへ戻る</button>
     </div>
@@ -150,7 +150,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.3.12</div>
+    <div id="version">prototype v0.3.13</div>
   </div>
 
   <pre id="testout"></pre>
@@ -165,7 +165,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.3.12
+   REDLINE AGENT — Backtrack Protocol  prototype v0.3.13
    Single-file Metroidvania slice: Area 1 "都会・夜"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -786,7 +786,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=041';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=042';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -891,7 +891,7 @@ function drawRei(p){
     } else if(p.landT>0 && p.onGround && Math.abs(p.vx)<=20 && !p.crouch && !p.climb && IMG['rei-crouch'].ok){
       rec=IMG['rei-crouch']; anchor=0.301; H=76.7; anim=true; // landing dip
     } else if(Math.abs(p.vx)>20 && p.onGround && !p.climb && !p.crouch && artSetOkN('rei-walk-',16)){
-      rec=IMG['rei-walk-'+widx]; anchor=0.503; H=104.6; anim=true;  // walk canvas feet anchor
+      rec=IMG['rei-walk-'+widx]; anchor=0.342; H=104.5; anim=true;  // walk canvas head-axis anchor
     }
     const W=H*rec.img.naturalWidth/rec.img.naturalHeight;
     ctx.save(); ctx.translate(cx, feet); ctx.scale(noFlip?1:p.face,1);
@@ -1861,7 +1861,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.12 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.13 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
