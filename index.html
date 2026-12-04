@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.13)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.3.14)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -141,7 +141,7 @@
     <div class="panel">
       <h2>AREA 1 CLEAR — 脱出地点に到達</h2>
       <p id="clear-stats"></p>
-      <p>試作 v0.3.13 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
+      <p>試作 v0.3.14 はここまで。次エリア「ジャングル」（壁蹴り）へ続く想定です。</p>
       <button class="btn" id="btn-continue">▶ 探索を続ける</button>
       <button class="btn" id="btn-to-title">▶ タイトルへ戻る</button>
     </div>
@@ -150,7 +150,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.3.13</div>
+    <div id="version">prototype v0.3.14</div>
   </div>
 
   <pre id="testout"></pre>
@@ -165,7 +165,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.3.13
+   REDLINE AGENT — Backtrack Protocol  prototype v0.3.14
    Single-file Metroidvania slice: Area 1 "都会・夜"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -708,10 +708,15 @@ function storageClear(){
    ArrowDown (crouch), stick up = ArrowUp (ladders), jump button edge+held =
    ArrowUp/W/Space, dash button edge = Shift/X, shoot held = Z/J auto-repeat
    (the 0.22s shoot cooldown gates the actual fire rate).
-   The stick is dominant-axis gated — horizontal flags only when
-   |stickX| >= |stickY|, vertical flags only when |stickY| > |stickX| — so
-   walking past a ladder/hatch with a slightly tilted stick no longer
-   climbs or drops by accident. The keyboard path is not gated. */
+   The stick's horizontal flags are dominant-axis gated (only when
+   |stickX| >= |stickY|), so a mostly-vertical push doesn't drift
+   sideways. The vertical flags are NOT dominance-gated: up/down are set
+   whenever |stickY| passes 0.40, even on a diagonal push — up/down have
+   no other stick function, so an upward component at a ladder is intent
+   (diagonals climb and descend on purpose). A slight tilt stays under
+   the 0.40 threshold, so walking past a ladder/hatch with a barely
+   tilted stick still doesn't climb or drop by accident. The keyboard
+   path is not gated. */
 function applyPadInput(inp, pad){
   if(!pad) return inp;
   const ax=Math.abs(pad.stickX), ay=Math.abs(pad.stickY);
@@ -719,10 +724,8 @@ function applyPadInput(inp, pad){
     if(pad.stickX < -0.35) inp.left = true;
     if(pad.stickX >  0.35) inp.right = true;
   }
-  if(ay>ax){
-    if(pad.stickY >  0.40) inp.down = true;
-    if(pad.stickY < -0.40) inp.up = true;
-  }
+  if(pad.stickY >  0.40) inp.down = true;
+  if(pad.stickY < -0.40) inp.up = true;
   if(pad.jump) inp.jumpHeld = true;
   if(pad.jumpEdge) inp.jumpPressed = true;
   if(pad.dashEdge) inp.dashPressed = true;
@@ -1695,20 +1698,23 @@ function runTests(){
        moved && crouched && jumped,
        'dx='+Math.round(p.x-x0)+' crouch='+crouched+' vy='+Math.round(p.vy));
   }
-  // T13: pad dominant-axis gating — a tilted walking stick must not
-  // enter ladders (up) or drop through hatches (down); a mostly-vertical
-  // stick still does.
+  // T13: pad stick gating — vertical flags are NOT dominance-gated, so a
+  // diagonal push climbs/descends; horizontal flags still are, so a
+  // mostly-vertical push doesn't drift. A below-threshold tilt (0.40)
+  // still sets nothing, so ladder/hatch pass-by stays safe.
   {
     const padInp=(pad)=>applyPadInput(baseInp(), Object.assign(
       {stickX:0, stickY:0, jump:false, jumpEdge:false, shoot:false, dashEdge:false}, pad));
-    const a=padInp({stickX:0.9, stickY:-0.5});
-    ok('T13a right-dominant stick + up tilt does NOT set up (ladder pass-by)', a.right===true && !a.up);
+    const a=padInp({stickX:0.9, stickY:-0.3});
+    ok('T13a walking stick + slight up tilt (below 0.40) does NOT set up (ladder pass-by)', a.right===true && !a.up);
     const b=padInp({stickX:0.2, stickY:-0.9});
     ok('T13b up-dominant stick sets up', b.up===true && !b.right);
-    const c=padInp({stickX:0.9, stickY:0.5});
-    ok('T13c right-dominant stick + down tilt does NOT set down (hatch pass-by)', c.right===true && !c.down);
+    const c=padInp({stickX:0.9, stickY:0.3});
+    ok('T13c walking stick + slight down tilt (below 0.40) does NOT set down (hatch pass-by)', c.right===true && !c.down);
     const d=padInp({stickX:0.2, stickY:0.9});
     ok('T13d down-dominant stick sets down', d.down===true && !d.right);
+    const e=padInp({stickX:0.8, stickY:-0.6});
+    ok('T13e diagonal stick (right+up) sets BOTH right and up (diagonal climbs)', e.right===true && e.up===true);
   }
   // T14: step-up — walking right on the street into the van at x640 (top
   // 582, 118px above the street) climbs onto its roof and keeps going,
@@ -1861,7 +1867,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.13 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.3.14 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
