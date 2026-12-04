@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.8.0)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.9.0)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -154,7 +154,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.8.0</div>
+    <div id="version">prototype v0.9.0</div>
   </div>
 
   <pre id="testout"></pre>
@@ -169,7 +169,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.8.0
+   REDLINE AGENT — Backtrack Protocol  prototype v0.9.0
    Single-file Metroidvania slice: Areas 1–2 "都会・夜／ジャングル"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -219,6 +219,14 @@ const SOLIDS = [
   {x:4400, y:460, w:500, h:26},           // B5
   // world edge walls
   {x:-2680, y:0, w:40, h:2980}, {x:5280, y:0, w:40, h:1080}, {x:23800, y:0, w:40, h:2980},
+  // Area 5 (middle-east town, below Area 3): street, flat rooftops, market barricade
+  {x:-200, y:2680, w:12100, h:80},
+  {x:700, y:2320, w:700, h:26}, {x:1650, y:2320, w:600, h:26}, {x:2500, y:2260, w:600, h:26},
+  {x:3350, y:2320, w:700, h:26}, {x:4300, y:2260, w:600, h:26}, {x:5150, y:2320, w:800, h:26},
+  {x:6200, y:2320, w:900, h:26},            // wire terrace (the item stands here)
+  {x:7900, y:2320, w:900, h:26},            // far roofs across the market chasm
+  {x:7300, y:2380, w:300, h:300}, {x:7240, y:2380, w:420, h:24},   // street barricade + its awning lip
+  {x:9200, y:2440, w:300, h:26},            // minaret ledge (double-jump height)
   // Area 4 (desert): ground, the great cliff + its lip, watchtower legs + top slab
   {x:11900, y:1780, w:11900, h:80},
   {x:19000, y:1430, w:4800, h:350}, {x:18880, y:1430, w:120, h:26},
@@ -235,7 +243,7 @@ const SOLIDS = [
   {x:1280, y:1220, w:40, h:200},           // east wall upper (mid level)
   {x:1280, y:1420, w:40, h:280},           // east wall lower (doorway gap y1700..1780)
   // ---- Area 3 ground (top y1780) ----
-  {x:-200, y:1780, w:12100, h:80},
+  {x:-200, y:1780, w:1150, h:80}, {x:1010, y:1780, w:10640, h:80}, {x:11710, y:1780, w:190, h:80},   // Area 3 ground (gaps = Area 5 shafts)
   // ---- Area 3 ruined rooftops (the pre-breaker detour + east section) ----
   {x:2100, y:1560, w:420, h:26}, {x:2620, y:1480, w:380, h:26}, {x:3160, y:1560, w:420, h:26},
   {x:3700, y:1470, w:460, h:26}, {x:4300, y:1500, w:570, h:26}, {x:5000, y:1420, w:460, h:26},
@@ -251,6 +259,7 @@ const SOLIDS = [
 ];
 // One-way platforms {x,y,w}
 const PLATFORMS = [
+  {x:950, y:1780, w:60}, {x:11650, y:1780, w:60},   // Area 5 shaft hatch covers (flush with the ground: runners cross, climbers pass)
   {x:14740, y:1662, w:140}, {x:15020, y:1544, w:140}, {x:15260, y:1426, w:140},   // watchtower steps
   {x:18660, y:1660, w:160},           // mid platform under the great cliff's lip
   {x:4180, y:580, w:180}, {x:2560, y:560, w:150},
@@ -284,6 +293,9 @@ const LADDERS = [
   {x:648,  y:1010, w:30, h:410},   // subway -> ruined building mid floor (Area 3 entry)
   {x:918,  y:1420, w:30, h:360},   // building mid floor -> Area 3 ground (behind sniper)
   {x:4822, y:460, w:30, h:240},   // street -> B5 roof
+  {x:660,  y:2320, w:30, h:360, exitX:724},   // Area 5 street -> entry roof (the way back up)
+  {x:960,  y:1780, w:30, h:540},   // Area 3 ground -> Area 5 entry roof
+  {x:11660, y:1780, w:30, h:900},   // Area 5 street -> Area 3 east ground
 ];
 // Cars: cover + standable solids {x,y,w,h,color}
 const CARS = [
@@ -295,6 +307,7 @@ const CARS = [
 ];
 // Cover props on roofs (AC units) — block shots geometrically
 const PROPS = [
+  {x:2400, y:2610, w:200, h:70}, {x:5200, y:2620, w:170, h:60}, {x:9050, y:2610, w:180, h:70},   // market stalls (Area 5 street)
   {x:13500, y:1730, w:180, h:50}, {x:16200, y:1710, w:220, h:70}, {x:17200, y:1730, w:180, h:50},   // desert dunes
   {x:21500, y:1380, w:220, h:50},           // plateau dune
   {x:1180, y:386, w:56, h:44}, {x:1980, y:356, w:56, h:44},
@@ -333,14 +346,23 @@ const SAFEHOUSE = {x:120, y:644, w:170, h:56};
 const SAFEHOUSES = [ SAFEHOUSE,
   {x:6600, y:1724, w:170, h:56},   // Area 3, west of the heavy arena
   {x:14500, y:1724, w:170, h:56},   // Area 4, west of the watchtower
+  {x:8000, y:2264, w:170, h:56},   // Area 5, far roofs across the chasm
 ];
 const EXTRACTION = {x:4980, y:644, w:240, h:56};
 const DASH_ITEM = {x:1900, y:342, w:28, h:28};   // on B3 roof (top=400), west of the AC prop
 const WALL_ITEM = {x:-1524, y:952, w:28, h:28};   // gear cave floor (top=1010), under the shaft
 const DJUMP_ITEM = {x:15076, y:1272, w:28, h:28};   // watchtower top slab (top=1330)
+const WIRE_ITEM = {x:6900, y:2262, w:28, h:28};   // wire terrace (top=2320), Area 5
+const ANCHORS = [ {x:7500, y:2060}, {x:9350, y:2160}, {x:10800, y:2380} ];   // wire anchor rings (Area 5)
 const LISTENING_POST = {x:-2540, y:234, w:340, h:56};   // on the canopy (top=290), Area 2 goal
 
 const ENEMY_DEFS = [
+  {id:'a14', type:'agent', x:3000, minX:2600, maxX:3400, floorY:2680},
+  {id:'a15', type:'agent', x:5600, minX:5200, maxX:6000, floorY:2680},
+  {id:'a16', type:'agent', x:3600, minX:3400, maxX:3900, floorY:2320},
+  {id:'s6', type:'sniper', x:4600, floorY:2260, zone:{x0:5000, x1:6100, levelY:2320}},
+  {id:'r4', type:'runner', x:7900, minX:7700, maxX:8600, floorY:2680},
+  {id:'L3', type:'launcher', x:9800, minX:9500, maxX:10200, floorY:2680, hp:2},
   {id:'r1', type:'runner', x:13400, minX:12800, maxX:14200, floorY:1780},
   {id:'a12', type:'agent', x:15600, minX:15200, maxX:16000, floorY:1780},
   {id:'L2', type:'launcher', x:17400, minX:17000, maxX:17900, floorY:1780, hp:2},
@@ -381,6 +403,7 @@ const PICKUPS = [
   {id:'hpup1', x:3060, y:968, taken:false, kind:'maxhp'},   // vault room (breaker revisit)
   {id:'cache2', x:-1980, y:248, taken:false},               // canopy extension (breaker revisit)
   {id:'hp3', x:23200, y:1388, taken:false},                  // desert plateau, far east
+  {id:'hp4', x:9350, y:2398, taken:false},                   // minaret ledge (Area 5)
 ];
 
 /* ---------------- Physics constants ---------------- */
@@ -570,6 +593,34 @@ function stepPlayer(s, inp, dt){
     const below={x:p.x, y:p.y+pH(p)+2, w:P_W, h:5};
     if(ALL_SOLIDS.some(r=>rectsOverlap(below,r))) p.climb=false;
   }
+  if(p.wireState){
+    const ws=p.wireState;
+    if(inp.jumpPressed){ // release with the swing's tangential velocity
+      p.vx=ws.len*ws.va*Math.cos(ws.ang); p.vy=-ws.len*ws.va*Math.sin(ws.ang)-30;
+      p.wireState=null; p.jumpBuf=0;
+    } else {
+      ws.va += (-(1500/ws.len)*Math.sin(ws.ang))*dt; ws.va *= (1-0.35*dt);
+      // pumping: leaning INTO the motion amplifies the swing (a constant
+      // lean only shifts the hanging point, so resonance does the work);
+      // the push fades near the swing's peak and va is capped, so the
+      // swing saturates instead of winding up without limit.
+      const pumpK=Math.max(0, 1-Math.abs(ws.ang)/2.2);
+      if(inp.right) ws.va += (ws.va>0? 3.4 : 1.2)*pumpK*dt;
+      if(inp.left)  ws.va -= (ws.va<0? 3.4 : 1.2)*pumpK*dt;
+      ws.va=Math.max(-2.6, Math.min(2.6, ws.va));
+      if(inp.up) ws.len=Math.max(60, ws.len-150*dt);                  // reel in (hoist)
+      if(inp.down) ws.len=Math.min(300, ws.len+150*dt);               // reel out
+      ws.ang += ws.va*dt;
+      if(ws.ang>2.4){ ws.ang=2.4; ws.va=0; } if(ws.ang<-2.4){ ws.ang=-2.4; ws.va=0; }
+      p.x = ws.ax + ws.len*Math.sin(ws.ang) - P_W/2;
+      p.y = ws.ay + ws.len*Math.cos(ws.ang) - P_H;
+      p.vx = ws.len*ws.va*Math.cos(ws.ang); p.vy = -ws.len*ws.va*Math.sin(ws.ang);
+      if(p.vx>10) p.face=1; else if(p.vx<-10) p.face=-1;
+      const wr=playerRect(p);
+      for(const sol of ALL_SOLIDS){ if(rectsOverlap(wr,sol)){ p.wireState=null; break; } }
+      return;
+    }
+  }
   if(p.climb){
     if(inp.jumpPressed){ p.climb=false; p.vy=-JUMP*0.7; p.jumpBuf=0; p.jumpCut=false; }
     else {
@@ -651,6 +702,19 @@ function stepPlayer(s, inp, dt){
   if(p.jumpBuf>0 && (p.onGround || p.coyote>0)){
     if(inp.down && onOneWay){ p.dropT=0.25; p.onGround=false; p.y+=2; p.jumpBuf=0; }
     else { p.vy=-JUMP; p.onGround=false; p.coyote=0; p.jumpBuf=0; p.jumpCut=false; }
+  }
+  // wire action (ability 5): an airborne jump press with an anchor
+  // overhead throws the wire instead of spending the double jump.
+  if(s.wire && p.jumpBuf>0 && !p.onGround && p.coyote<=0 && !p.wireState && !p.wallSliding && !p.climb){
+    const wcx=p.x+P_W/2, wcy=p.y+pH(p)/2;
+    let bestA=null, bd=1e9;
+    for(const a of ANCHORS){ const dx=wcx-a.x, dy=wcy-a.y, d=Math.hypot(dx,dy);
+      if(d<320 && dy>60 && Math.abs(dx)<240 && d<bd && !losBlocked(a.x,a.y,wcx,wcy,true)){ bestA=a; bd=d; } }
+    if(bestA){
+      const len=Math.max(70, Math.min(295, bd)), ang=Math.atan2(wcx-bestA.x, wcy-bestA.y);
+      p.wireState={ax:bestA.x, ay:bestA.y, len, ang, va:(p.vx*Math.cos(ang)-p.vy*Math.sin(ang))/len};
+      p.jumpBuf=0; p.airJumped=true;
+    }
   }
   // double jump (ability 4, boost boots): one extra jump per airborne
   // stretch, from the same buffer; a wall kick re-arms it.
@@ -1033,6 +1097,8 @@ function stepWorld(s, inp, dt){
   if(!s.breach && s.breachItem && rectsOverlap(playerRect(p), {x:s.breachItem.x, y:s.breachItem.y, w:28, h:28})){
     s.breach=true; s.breachItem=null; s.justGotBreach=true; s.cleared3=true; s.justCleared3=true; s.dirty=true;
   }
+  // wire launcher on the terrace: wire action + AREA 5 CLEAR
+  if(!s.wire && rectsOverlap(playerRect(p), WIRE_ITEM)){ s.wire=true; s.justGotWire=true; s.cleared5=true; s.justCleared5=true; s.dirty=true; }
   // boost boots on the watchtower: double jump + AREA 4 CLEAR
   if(!s.djump && rectsOverlap(playerRect(p), DJUMP_ITEM)){ s.djump=true; s.justGotDjump=true; s.cleared4=true; s.justCleared4=true; s.dirty=true; }
   // crumbling platforms: stood on -> shake -> fall -> return
@@ -1197,6 +1263,7 @@ loadArt('jungle-bg','assets/jungle-bg.jpg');
 loadArt('rockwall','assets/rockwall.jpg');
 loadArt('warzone-bg','assets/warzone-bg.jpg');
 loadArt('desert-bg','assets/desert-bg.jpg');
+loadArt('mideast-bg','assets/mideast-bg.jpg');
 loadArt('jungle-mid','assets/jungle-mid.jpg');
 loadArt('rei-wall','assets/rei-wall.png');
 loadArt('rei-prone','assets/rei-prone.png');
@@ -1561,7 +1628,12 @@ function drawWorld(s, dt){
       for(let x=off-iw;x<VW+iw;x+=iw) ctx.drawImage(rec.img, x, by, iw, ih);
       ctx.restore();
     };
-    if(pcy>1150){
+    if(pcy>2050){
+      drawSpan(IMG['mideast-bg'], 0.3, 0, VW);
+      ctx.save(); ctx.scale(SCALE,SCALE);
+      ctx.fillStyle='rgba(20,10,2,0.22)'; ctx.fillRect(0,0,VW,VH);
+      ctx.restore();
+    } else if(pcy>1150){
       // lower bands: war zone west, desert east of x=11900
       drawSpan(IMG[(camX+VW/2>=11900)? 'desert-bg' : 'warzone-bg'], 0.3, 0, VW);
       ctx.save(); ctx.scale(SCALE,SCALE);
@@ -1754,6 +1826,29 @@ function drawWorld(s, dt){
     ctx.restore();
     ctx.fillStyle='#ffe9b0'; ctx.font='bold 11px sans-serif'; ctx.textAlign='center';
     ctx.fillText('ブーストブーツ', DJUMP_ITEM.x+14, DJUMP_ITEM.y-16); ctx.textAlign='left';
+  }
+  // wire anchor rings + the thrown wire
+  for(const a of ANCHORS){
+    ctx.strokeStyle='#ffd76a'; ctx.lineWidth=3;
+    ctx.beginPath(); ctx.arc(a.x, a.y, 9, 0, 7); ctx.stroke();
+    ctx.fillStyle='#ffd76a'; ctx.fillRect(a.x-2, a.y-16, 4, 7);
+  }
+  if(s.player.wireState){ const ws=s.player.wireState;
+    ctx.strokeStyle='#e8ecf4'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.moveTo(s.player.x+13, s.player.y+8); ctx.lineTo(ws.ax, ws.ay); ctx.stroke();
+  }
+  // wire item (terrace), mirroring the other ability items
+  if(!s.wire){
+    const bobR=Math.sin(s.t*3+3)*4;
+    ctx.fillStyle='#1d2a44'; ctx.fillRect(WIRE_ITEM.x-8, WIRE_ITEM.y+50, 44, 8);
+    ctx.save(); ctx.translate(WIRE_ITEM.x+14, WIRE_ITEM.y+12+bobR);
+    ctx.shadowColor='#ffd76a'; ctx.shadowBlur=16;
+    ctx.strokeStyle='#ffd76a'; ctx.lineWidth=3;
+    ctx.beginPath(); ctx.arc(0,-4,8,0,7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0,4); ctx.lineTo(0,12); ctx.moveTo(-4,8); ctx.lineTo(0,13); ctx.lineTo(4,8); ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle='#ffe9b0'; ctx.font='bold 11px sans-serif'; ctx.textAlign='center';
+    ctx.fillText('ワイヤーランチャー', WIRE_ITEM.x+14, WIRE_ITEM.y-16); ctx.textAlign='left';
   }
   // solids (grounds/walls)
   for(const r of SOLIDS){
@@ -1993,7 +2088,7 @@ function drawWorld(s, dt){
 
   drawRain(dt);
   if(s.squall && (p.x+P_W/2)<-80) drawSquall(dt);
-  if(pcy>1150) drawDust(dt);
+  if(pcy>1150 && pcy<=2050) drawDust(dt);
   // vignette
   const vg=ctx.createRadialGradient(VW/2,VH/2,VH*0.45, VW/2,VH/2, VH*0.95);
   vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(0,0,0,0.42)');
@@ -2269,6 +2364,7 @@ function frame(now){
     if(S.justGotWallkick){ S.justGotWallkick=false; S.dirty=true; toast('👢 軽量装備 取得！ — 壁に張り付いてジャンプを繰り返すと壁蹴りで登れる', 3400); }
     if(S.justGotBreach){ S.justGotBreach=false; S.dirty=true; toast('💥 破砕弾 取得！ — ヒビの入った壁・シャッターを撃つと壊せる', 3400); }
     if(S.justGotDjump){ S.justGotDjump=false; S.dirty=true; toast('🥾 ブーストブーツ 取得！ — 空中でもう一度ジャンプできる', 3400); }
+    if(S.justGotWire){ S.justGotWire=false; S.dirty=true; toast('🪝 ワイヤーランチャー 取得！ — 空中でジャンプを押すと近くの輪にワイヤーを掛けられる', 3400); }
     if(S.justHealed){ S.justHealed=false; toast('✚ 回復した', 1400); }
     if(S.justSaved){
       S.justSaved=false; storageSave(S); S.dirty=false;
@@ -2307,8 +2403,17 @@ function frame(now){
       clearOpen=true; syncPad();
       const sec=Math.round(S.t);
       $('clear-title').textContent='AREA 4 CLEAR — ブーストブーツを入手';
-      $('clear-note').textContent='二段ジャンプで大段差を越えられます。東の台地の先は、ワイヤーの街「中東の街並み」へ続きます。';
+      $('clear-note').textContent='二段ジャンプで大段差を越えられます。紛争地帯の街外れの床ハッチから、ワイヤーの街「中東の街並み」へ降りられます。';
       $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ 二段ジャンプ取得済み';
+      $('clear-wrap').style.display='flex';
+    }
+    if(S.justCleared5){
+      S.justCleared5=false; storageSave(S);
+      clearOpen=true; syncPad();
+      const sec=Math.round(S.t);
+      $('clear-title').textContent='AREA 5 CLEAR — ワイヤーランチャーを入手';
+      $('clear-note').textContent='金の輪にワイヤーを掛けて、市場の大空洞を渡れます。街の東端の縦坑から地上へ戻れます。';
+      $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ ワイヤー取得済み';
       $('clear-wrap').style.display='flex';
     }
     if(S.dirty && S.inSafeHouse) storageSave(S);
@@ -3039,6 +3144,63 @@ function runTests(){
     ok('T65 desert placement (plateau floor / tower item)', hasTop(22000,1430) && hasTop(23000,1430) && r3.floorY===1430 && a13.floorY===1430 && hasTop(15090,1330),
        'plateau='+(hasTop(22000,1430)&&hasTop(23000,1430))+' slab='+hasTop(15090,1330));
   }
+  // T66: the wire crosses the market chasm — attach, pump, release, land on the far roofs
+  {
+    const s=createState(); const p=s.player;
+    s.dash=true; s.djump=true; s.wire=true;
+    p.x=6600; p.y=2320-P_H;
+    for(let i=0;i<20;i++) stepWorld(s, baseInp(), DT);
+    let attached=false, released=false, landed=false;
+    for(let i=0;i<700;i++){
+      if(p.wireState) attached=true;
+      const inp={...baseInp(), right:true, jumpHeld:true};
+      if(!attached && p.onGround && p.x>6960) inp.jumpPressed=true;                    // leap off the terrace
+      if(!attached && !p.onGround && (p.x+P_W/2)>7240) inp.jumpPressed=true;           // throw the wire
+      if(attached && !released && p.wireState && p.wireState.ang>0.7){ inp.jumpPressed=true; released=true; }
+      stepWorld(s, inp, DT);
+      if(released && p.onGround && p.y+P_H===2320 && p.x>7900){ landed=true; break; }
+    }
+    ok('T66 wire swing crosses the market chasm', attached && landed,
+       'attached='+attached+' released='+released+' landed='+landed+' x='+Math.round(p.x)+' feet='+Math.round(p.y+P_H));
+  }
+  // T67: without the wire, the chasm cannot be crossed at roof level
+  {
+    const s=createState(); const p=s.player;
+    s.dash=true; s.djump=true;
+    p.x=6600; p.y=2320-P_H;
+    for(let i=0;i<20;i++) stepWorld(s, baseInp(), DT);
+    let crossed=false, airJ=false;
+    for(let i=0;i<900;i++){
+      const inp={...baseInp(), right:true, jumpHeld:true};
+      if(p.onGround){ inp.jumpPressed=true; airJ=false; }
+      else if(!airJ && p.vy>-40){ inp.jumpPressed=true; airJ=true; }
+      stepWorld(s, inp, DT);
+      if(p.onGround && p.y+P_H===2320 && p.x>7900) crossed=true;
+    }
+    ok('T67 chasm stays shut without the wire', !crossed, 'crossed='+crossed+' x='+Math.round(p.x));
+  }
+  // T68: the terrace item grants the wire + Area 5 clear
+  {
+    const s=createState(); const p=s.player;
+    p.x=6900; p.y=2320-P_H;
+    for(let i=0;i<30;i++) stepWorld(s, baseInp(), DT);
+    ok('T68 wire item grants wire + cleared5', s.wire && s.cleared5, 'wire='+s.wire+' cleared5='+s.cleared5);
+  }
+  // T69: the street barricade + awning stop a walking player cold
+  {
+    const s=createState(); const p=s.player;
+    p.x=6900; p.y=2680-P_H;
+    for(let i=0;i<10;i++) stepWorld(s, baseInp(), DT);
+    let maxX=0;
+    for(let i=0;i<300;i++){ stepWorld(s, {...baseInp(), right:true}, DT); maxX=Math.max(maxX,p.x); }
+    ok('T69 market barricade blocks the street', maxX<=7274, 'maxX='+Math.round(maxX));
+  }
+  // T70: wire + cleared5 survive a save roundtrip
+  {
+    const s=createState(); s.wire=true; s.cleared5=true;
+    const s2=createState(); applySave(s2, serialize(s));
+    ok('T70 save roundtrip (wire/cleared5)', s2.wire && s2.cleared5, 'wire='+s2.wire+' cleared5='+s2.cleared5);
+  }
   return {pass, fail, log};
 }
 const __host = (typeof window!=='undefined') ? window : globalThis;
@@ -3048,7 +3210,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.8.0 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.9.0 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
