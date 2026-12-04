@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.9.0)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.10.0)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -154,7 +154,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.9.0</div>
+    <div id="version">prototype v0.10.0</div>
   </div>
 
   <pre id="testout"></pre>
@@ -169,7 +169,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.9.0
+   REDLINE AGENT — Backtrack Protocol  prototype v0.10.0
    Single-file Metroidvania slice: Areas 1–2 "都会・夜／ジャングル"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -422,6 +422,7 @@ function createState(){
     player:{ x:200, y:644, vx:0, vy:0, face:1, onGround:false, crouch:false, airJumped:false, wireState:null,
              climb:false, dashT:0, dashCd:0, dashDir:1, hp:5, maxHp:5,
              invulnT:0, shootCd:0, dropT:0, walkT:0, climbT:0, muzzleT:0, landT:0, dead:false,
+             knifeT:0, knifeKind:null, pullTarget:null, thrustHit:false,
              coyote:0, jumpBuf:0, dashBuf:0, jumpCut:false, wallDir:0, wallT:9, wallSliding:false, wallLockT:0,
              prone:false, aimLock:false, aimAng:0, downT:0 },
     dash:false, wallkick:false, breach:false, djump:false, wire:false,
@@ -511,6 +512,7 @@ function stepPlayer(s, inp, dt){
   p.shootCd=Math.max(0,p.shootCd-dt); p.dashCd=Math.max(0,p.dashCd-dt);
   p.invulnT=Math.max(0,p.invulnT-dt); p.dropT=Math.max(0,p.dropT-dt);
   p.muzzleT=Math.max(0,p.muzzleT-dt);
+  p.knifeT=Math.max(0,(p.knifeT||0)-dt); if(p.knifeT<=0 && !p.pullTarget) p.knifeKind=null;
   // Wall-contact bookkeeping (ability 2): wallT counts up from the last
   // airborne wall contact (recorded during X integration below); grounded
   // steps clear the contact, and wallLockT is the wall-jump momentum window.
@@ -847,6 +849,37 @@ function raycastShot(s, mx, my, dx, dy, maxD){
   }
   return {x:mx+dx*maxD, y:my+dy*maxD, enemy:null};
 }
+function hurtEnemy(s, e, dmg){ e.hp-=dmg; if(e.hp<=0){ e.alive=false; s.kills++; startDeath(e); } }
+function knifeBox(p){ const fx=p.face>0? p.x+P_W : p.x-58; return {x:fx, y:p.y-6, w:58, h:pH(p)+12}; }
+/* The shoot button is contextual (v0.10.0, knife set): mid-dash it is
+   the high-speed thrust; an enemy inside the blade box is cut with the
+   combat knife (silent — no tracer, no muzzle); on the ground with the
+   wire owned, an enemy within 300px ahead is reeled in and knifed on
+   arrival; anything else is a normal rifle shot. */
+function playerAttack(s){
+  const p=s.player;
+  if(p.shootCd>0 || p.climb) return null;
+  if(p.dashT>0){ p.knifeKind='thrust'; p.knifeT=0.18; p.thrustHit=false; p.shootCd=0.22; return null; }
+  const kb=knifeBox(p);
+  let hitAny=null;
+  for(const e of s.enemies){ if(e.alive && e.state!=='reeled' && rectsOverlap(kb, enemyRect(e))){ hurtEnemy(s,e,1); hitAny=e; } }
+  if(hitAny){ p.knifeKind='slash'; p.knifeT=0.22; p.shootCd=0.30; if(p.onGround) p.vx=p.face*150; return hitAny; }
+  if(s.wire && p.onGround && !p.prone && !p.crouch){
+    const pcx=p.x+P_W/2, pFeet=p.y+pH(p), pcy=p.y+pH(p)/2;
+    let best=null, bestD=1e9;
+    for(const e of s.enemies){
+      if(!e.alive || e.state==='reeled') continue;
+      if(Math.abs(e.floorY-pFeet)>60) continue;
+      const er=enemyRect(e), ecx=er.x+13, ecy=er.y+24;
+      if(Math.sign(ecx-pcx)!==p.face && Math.abs(ecx-pcx)>24) continue;
+      const d=Math.hypot(ecx-pcx, ecy-pcy);
+      if(d>300 || losBlocked(pcx, p.y+20, ecx, ecy, true)) continue;
+      if(d<bestD){ bestD=d; best=e; }
+    }
+    if(best){ best.state='reeled'; best.reelT=0; best.reelFromX=best.x; p.pullTarget=best; p.knifeKind='pull'; p.knifeT=0.45; p.shootCd=0.30; return best; }
+  }
+  return playerShoot(s);
+}
 function playerShoot(s){
   const p=s.player;
   if(p.shootCd>0 || p.climb) return null;
@@ -863,7 +896,7 @@ function playerShoot(s){
   }
   let best=null, bestD=1e9;
   for(const e of s.enemies){
-    if(!e.alive) continue;
+    if(!e.alive || e.state==='reeled') continue;
     const er=enemyRect(e), ecx=er.x+er.w/2, ecy=er.y+er.h/2;
     const dx=ecx-mx, dy=ecy-my;
     if(Math.sign(dx)!==p.face && Math.abs(dx)>24) continue;
@@ -912,6 +945,7 @@ function deathDuration(e){ return e.type==='sniper' ? 0.5 : 4*0.14+3.5; }
 function damagePlayer(s, kx){
   const p=s.player;
   if(p.invulnT>0 || p.dead) return;
+  if(p.pullTarget){ p.pullTarget.state=null; p.pullTarget=null; p.knifeKind=null; p.knifeT=0; }
   p.hp-=1; p.invulnT=1.2; p.vx=(kx||0); p.vy=-240; p.climb=false;
   if(p.hp<=0) p.dead=true;
 }
@@ -921,6 +955,7 @@ function respawn(s){
   p.x=sp.x; p.y=sp.y; p.vx=0; p.vy=0; p.hp=p.maxHp; p.dead=false; p.climb=false; p.invulnT=1.5;
   p.wallDir=0; p.wallT=9; p.wallSliding=false; p.wallLockT=0;
   p.crouch=false; p.prone=false; p.aimLock=false; p.aimAng=0; p.downT=0; p.wireState=null; p.airJumped=false;
+  if(p.pullTarget){ p.pullTarget.state=null; p.pullTarget=null; } p.knifeT=0; p.knifeKind=null;
   // regular foes revive at their posts; snipers and the heavy (gatekeepers) stay dead (spec §6)
   for(const e of s.enemies) if(e.type==='agent'||e.type==='launcher'||e.type==='runner'){
     const def=ENEMY_DEFS.find(d=>d.id===e.id);
@@ -937,6 +972,13 @@ function stepEnemies(s, dt){
     if(!e.alive){
       // corpse state: advance the death clock only; no AI, no interaction
       if(e.dead){ e.deathT+=dt; if(e.deathT>=deathDuration(e)) e.dead=false; }
+      continue;
+    }
+    if(e.state==='reeled'){
+      e.reelT+=dt; e.moving=false;
+      const k=Math.min(1, e.reelT/0.4), targetX=p.x+P_W/2 + p.face*46;
+      e.x = e.reelFromX + (targetX - e.reelFromX)*k;
+      if(k>=1){ e.state=null; if(p.pullTarget===e) p.pullTarget=null; hurtEnemy(s, e, 1); }
       continue;
     }
     const er=enemyRect(e), ecx=er.x+13, ecy=er.y+24;
@@ -1044,7 +1086,7 @@ function stepEnemies(s, dt){
   if(!p.dead && p.invulnT<=0){
     const pr=playerRect(p);
     for(const e of s.enemies){
-      if(!e.alive) continue;
+      if(!e.alive || e.state==='reeled') continue;
       const er=enemyRect(e);
       if(pr.x < er.x+er.w && pr.x+pr.w > er.x && pr.y < er.y+er.h && pr.y+pr.h > er.y){
         damagePlayer(s, (pcx < er.x+er.w/2 ? -260 : 260));
@@ -1083,7 +1125,12 @@ function stepWorld(s, inp, dt){
   const p=s.player;
   p.landT=Math.max(0,(p.landT||0)-dt); // landing-dip timer (set in stepPlayer)
   stepPlayer(s, inp, dt);
-  if(inp.shootPressed) playerShoot(s);
+  if(inp.shootPressed) playerAttack(s);
+  // high-speed thrust: the first enemy on the lunge path takes the blade and stops the dash
+  if(p.knifeKind==='thrust' && !p.thrustHit && p.knifeT>0){
+    const tb={x:p.face>0? p.x : p.x-34, y:p.y-4, w:P_W+34, h:pH(p)+8};
+    for(const e of s.enemies){ if(e.alive && e.state!=='reeled' && rectsOverlap(tb, enemyRect(e))){ hurtEnemy(s,e,1); p.thrustHit=true; p.dashT=0; break; } }
+  }
   stepEnemies(s, dt);
   if(p.dead){ respawn(s); s.justRespawned=true; }
 
@@ -1248,7 +1295,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=240';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=270';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -1295,6 +1342,10 @@ for(let i=0;i<8;i++) loadArt('rei-run-'+i,  'assets/rei-run-'+i+'.png');
 loadArt('rei-crouch','assets/rei-crouch.png');
 loadArt('rei-jump','assets/rei-jump.png');
 loadArt('rei-fall','assets/rei-fall.png');
+loadArt('rei-knife-wind','assets/rei-knife-wind.png');
+loadArt('rei-knife-slash','assets/rei-knife-slash.png');
+loadArt('rei-knife-pull','assets/rei-knife-pull.png');
+loadArt('rei-knife-thrust','assets/rei-knife-thrust.png');
 loadArt('rei-climb-0','assets/rei-climb-0.png');
 loadArt('rei-climb-1','assets/rei-climb-1.png');
 loadArt('agent-ready','assets/agent-ready.png');
@@ -1397,7 +1448,16 @@ function drawRei(p){
     let rec=IMG.rei, anchor=0.435, anim=false, noFlip=false, proneWarpA=0;
     const aidx=Math.floor(p.walkT*0.75)%8;      // run set: 8 frames
     const widx=Math.floor(p.walkT*1.31)%14;     // walk set: 14 frames, same cycle length
-    if(p.dashT>0 && artSetOk('rei-run-')){
+    if(p.knifeT>0 && IMG['rei-knife-wind'].ok){
+      // knife actions (v0.10.0), cut from the knife chain video (standing
+      // figure 649px there): slash = wind then sweep, pull = the extended
+      // arm for the whole reel, thrust = the lunge frame.
+      if(p.knifeKind==='pull'){ rec=IMG['rei-knife-pull']; anchor=0.364; H=100.5; }
+      else if(p.knifeKind==='thrust'){ rec=IMG['rei-knife-thrust']; anchor=0.453; H=70.2; }
+      else if(p.knifeT>0.11){ rec=IMG['rei-knife-wind']; anchor=0.498; H=97.8; }
+      else { rec=IMG['rei-knife-slash']; anchor=0.487; H=97.9; }
+      anim=true;
+    } else if(p.dashT>0 && artSetOk('rei-run-')){
       rec=IMG['rei-run-'+aidx]; anchor=0.541; H=104.5; anim=true;   // run canvas head-axis anchor
     } else if(p.climb && IMG['rei-climb-0'].ok && IMG['rei-climb-1'].ok){
       // climb art is a BACK view (we see her back, rifle at her
@@ -1836,6 +1896,10 @@ function drawWorld(s, dt){
   if(s.player.wireState){ const ws=s.player.wireState;
     ctx.strokeStyle='#e8ecf4'; ctx.lineWidth=2;
     ctx.beginPath(); ctx.moveTo(s.player.x+13, s.player.y+8); ctx.lineTo(ws.ax, ws.ay); ctx.stroke();
+  }
+  if(s.player.pullTarget && s.player.pullTarget.alive){ const e=s.player.pullTarget, er=enemyRect(e);
+    ctx.strokeStyle='#e8ecf4'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.moveTo(s.player.x+13, s.player.y+16); ctx.lineTo(er.x+13, er.y+24); ctx.stroke();
   }
   // wire item (terrace), mirroring the other ability items
   if(!s.wire){
@@ -3201,6 +3265,73 @@ function runTests(){
     const s2=createState(); applySave(s2, serialize(s));
     ok('T70 save roundtrip (wire/cleared5)', s2.wire && s2.cleared5, 'wire='+s2.wire+' cleared5='+s2.cleared5);
   }
+  // T71: the combat knife cuts an enemy inside the blade box — silently (no tracer)
+  {
+    const s=createState(); const p=s.player, a1=s.enemies.find(e=>e.id==='a1');
+    p.face=1; p.x=a1.x-13-P_W-20; p.y=a1.floorY-56;
+    const hit=playerAttack(s);
+    ok('T71 knife slash kills in the blade box, no tracer', hit===a1 && !a1.alive && s.tracers.length===0 && p.knifeKind==='slash',
+       'hit='+(hit&&hit.id)+' alive='+a1.alive+' tracers='+s.tracers.length+' kind='+p.knifeKind);
+  }
+  // T72: outside the blade box (and no wire) the same button is a rifle shot
+  {
+    const s=createState(); const p=s.player, a12=s.enemies.find(e=>e.id==='a12');
+    p.face=1; p.x=a12.x-213; p.y=a12.floorY-56;
+    playerAttack(s);
+    ok('T72 mid-range shoot stays a bullet', s.tracers.length>0 && !a12.alive && a12.state!=='reeled',
+       'tracers='+s.tracers.length+' alive='+a12.alive);
+  }
+  // T73: the wire reels a mid-range enemy in and the knife finishes it on arrival
+  {
+    const s=createState(); const p=s.player, a14=s.enemies.find(e=>e.id==='a14');
+    s.wire=true; p.face=1; p.x=2700; p.y=a14.floorY-56; p.onGround=true;
+    const t0=a14.x;
+    playerAttack(s);
+    const reeled = a14.state==='reeled' && p.knifeKind==='pull';
+    for(let i=0;i<40;i++) stepWorld(s, baseInp(), DT);
+    ok('T73 wire reel-in + knife on arrival', reeled && !a14.alive && p.pullTarget===null,
+       'reeled='+reeled+' from='+t0+' alive='+a14.alive+' pullTarget='+(p.pullTarget&&p.pullTarget.id));
+  }
+  // T74: without the wire there is no reel — mid-range is a bullet
+  {
+    const s=createState(); const p=s.player, a14=s.enemies.find(e=>e.id==='a14');
+    p.face=1; p.x=2700; p.y=a14.floorY-56; p.onGround=true;
+    playerAttack(s);
+    ok('T74 no wire, no reel', a14.state!=='reeled' && s.tracers.length>0, 'state='+a14.state+' tracers='+s.tracers.length);
+  }
+  // T75: shooting mid-dash is the high-speed thrust — it kills on the path and stops the dash
+  {
+    const s=createState(); const p=s.player, a12=s.enemies.find(e=>e.id==='a12');
+    s.dash=true; p.face=1; p.x=a12.x-103; p.y=a12.floorY-56; p.dashT=0.16; p.dashDir=1; p.dashCd=9;
+    playerAttack(s);
+    const kind=p.knifeKind;
+    for(let i=0;i<40 && a12.alive;i++) stepWorld(s, baseInp({right:true, jumpHeld:true}), DT);
+    ok('T75 dash thrust kills and stops the dash', kind==='thrust' && !a12.alive && p.thrustHit,
+       'kind='+kind+' alive='+a12.alive+' thrustHit='+p.thrustHit);
+  }
+  // T76: the knife chips the heavy (HP3 -> 2) instead of killing outright
+  {
+    const s=createState(); const p=s.player, h1=s.enemies.find(e=>e.id==='h1');
+    p.face=1; p.x=h1.x-13-P_W-20; p.y=h1.floorY-56;
+    playerAttack(s);
+    ok('T76 knife chips the heavy', h1.alive && h1.hp===2, 'hp='+h1.hp+' alive='+h1.alive);
+  }
+  // T77: the knife connects with a ducking runner (bullets pass over it; the blade does not)
+  {
+    const s=createState(); const p=s.player, r1=s.enemies.find(e=>e.id==='r1');
+    r1.ducking=true;
+    p.face=1; p.x=r1.x-13-P_W-20; p.y=r1.floorY-56;
+    playerAttack(s);
+    ok('T77 knife hits a ducking runner', !r1.alive, 'alive='+r1.alive);
+  }
+  // T78: taking a hit breaks the reel — the enemy is released, not dragged
+  {
+    const s=createState(); const p=s.player, a14=s.enemies.find(e=>e.id==='a14');
+    s.wire=true; p.face=1; p.x=2700; p.y=a14.floorY-56; p.onGround=true;
+    playerAttack(s);
+    damagePlayer(s, 100);
+    ok('T78 a hit breaks the reel', a14.state!=='reeled' && p.pullTarget===null, 'state='+a14.state);
+  }
   return {pass, fail, log};
 }
 const __host = (typeof window!=='undefined') ? window : globalThis;
@@ -3210,7 +3341,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.9.0 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.10.0 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
