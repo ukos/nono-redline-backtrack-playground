@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.4.5)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.5.0)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -54,6 +54,7 @@
   #btn-jump { right:0; bottom:0; }
   #btn-shoot { right:0; bottom:76px; }
   #btn-dash { right:72px; bottom:0; }
+  #btn-lock { right:72px; bottom:76px; }
 
   /* ---------- Panels (map / clear) ---------- */
   .panel-wrap { position:absolute; inset:0; display:none; align-items:center; justify-content:center;
@@ -123,6 +124,7 @@
     <div id="pad-btns">
       <button class="pbtn" id="btn-shoot">撃つ</button>
       <button class="pbtn" id="btn-dash" style="display:none">走る</button>
+      <button class="pbtn" id="btn-lock" style="display:none">ロック</button>
       <button class="pbtn" id="btn-jump">跳ぶ</button>
     </div>
   </div>
@@ -132,7 +134,7 @@
       <h2>MAP — AREA 1・2「都会・夜／ジャングル」</h2>
       <canvas id="mapcanvas" width="520" height="176"></canvas>
       <div id="gate-list"></div>
-      <p style="margin-top:12px">操作：←→／AD 移動、上／W ジャンプ、下／S しゃがむ・降りる、Shift／X ダッシュ、Z／J 射撃、M マップ。梯子は上下キー。車の陰（しゃがむ／密着）がスナイパーのレーザーを遮ります。</p>
+      <p style="margin-top:12px">操作：←→／AD 移動、上／W ジャンプ、下／S しゃがむ・降りる、Shift／X ダッシュ、Z／J 射撃、M マップ。梯子は上下キー。車の陰（しゃがむ／密着）がスナイパーのレーザーを遮ります。下を押し続けると伏せ（最も低い姿勢）になり、這って移動できます。伏せ中は「ロック」ボタン（キー L）で射線モード：スティック上下（キー ↑↓）で撃つ角度を変えられます。</p>
       <p id="help-wallkick" style="display:none">壁蹴り（軽量装備）：空中で壁に張り付きながらジャンプを繰り返すと、壁を蹴って登れます。</p>
       <button class="btn" id="btn-map-close">▶ マップを閉じる</button>
       <button class="btn danger" id="btn-reset">⚠ セーブデータを削除して最初から</button>
@@ -152,7 +154,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.4.5</div>
+    <div id="version">prototype v0.5.0</div>
   </div>
 
   <pre id="testout"></pre>
@@ -167,7 +169,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.4.5
+   REDLINE AGENT — Backtrack Protocol  prototype v0.5.0
    Single-file Metroidvania slice: Areas 1–2 "都会・夜／ジャングル"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -289,7 +291,10 @@ const PICKUPS = [
 const GRAV=1600, RUN=272, JUMP=580, DASH_SPEED=780, DASH_TIME=0.16, DASH_CD=0.55;
 // Game-feel assists (Metroid-style §10): coyote time / jump buffer / dash buffer.
 const COYOTE_T=0.10, JUMPBUF_T=0.12, DASHBUF_T=0.12;
-const P_W=26, P_H=56, P_H_CROUCH=36;
+const P_W=26, P_H=56, P_H_CROUCH=36, P_H_PRONE=20;
+const PRONE_T=0.35;            // hold down this long (s) past crouch to go prone
+const AIM_MAX=Math.PI/3;       // lock-aim elevation limit: +/-60 degrees
+const CRAWL_SPD=55;            // prone crawl speed (px/s)
 
 /* ---------------- State ---------------- */
 function createState(){
@@ -298,7 +303,8 @@ function createState(){
     player:{ x:200, y:644, vx:0, vy:0, face:1, onGround:false, crouch:false,
              climb:false, dashT:0, dashCd:0, dashDir:1, hp:5, maxHp:5,
              invulnT:0, shootCd:0, dropT:0, walkT:0, climbT:0, muzzleT:0, landT:0, dead:false,
-             coyote:0, jumpBuf:0, dashBuf:0, jumpCut:false, wallDir:0, wallT:9, wallSliding:false, wallLockT:0 },
+             coyote:0, jumpBuf:0, dashBuf:0, jumpCut:false, wallDir:0, wallT:9, wallSliding:false, wallLockT:0,
+             prone:false, aimLock:false, aimAng:0, downT:0 },
     dash:false, wallkick:false, cleared:false, cleared2:false, kills:0, squallT:0, squall:false,
     enemies: ENEMY_DEFS.map(d=>({ ...d, hp:1, alive:true, dir:-1, aimT:0, fireT:0, warnT:0, walkT:0,
                                   moving:true, dead:false, deathT:0, deathPattern:null })),
@@ -358,14 +364,15 @@ function playerCovered(s, sx, sy){
     const carCx=c.x+c.w/2;
     if(Math.sign(carCx-cx)!==dirToShooter) continue;
     const gap=Math.abs(carCx-cx)-c.w/2;
+    if(p.prone && gap<130) return true;
     if(p.crouch && gap<95) return true;
-    if(!p.crouch && gap<36) return true;
+    if(!p.crouch && !p.prone && gap<36) return true;
   }
   return false;
 }
 
 /* ---------------- Player physics step ---------------- */
-function pH(p){ return p.crouch?P_H_CROUCH:P_H; }
+function pH(p){ return p.prone?P_H_PRONE : p.crouch?P_H_CROUCH : P_H; }
 function playerRect(p){ return {x:p.x, y:p.y, w:P_W, h:pH(p)}; }
 function stepPlayer(s, inp, dt){
   const p=s.player;
@@ -387,18 +394,62 @@ function stepPlayer(s, inp, dt){
   if(inp.dashPressed) p.dashBuf=DASHBUF_T; else p.dashBuf=Math.max(0,p.dashBuf-dt);
   if(p.onGround){ p.coyote=COYOTE_T; p.jumpCut=false; }
   else p.coyote=Math.max(0,p.coyote-dt);
-  const feetBefore = p.y + (p.crouch?P_H_CROUCH:P_H);
+  const feetBefore = p.y + pH(p);
 
-  // crouch state (ground only)
+  // crouch / prone state (ground only). Down = crouch at once; holding
+  // down for PRONE_T longer drops her prone — the lowest profile
+  // (hitbox 20, crawl movement, and the lock-aim stance). Releasing
+  // down climbs back one step at a time; jump stands her straight up.
+  // While aim-locked, down is aim control, so prone persists without
+  // the hold. Prone clears in the air and on ladders.
   const wantCrouch = !!inp.down && p.onGround && !p.climb;
-  if(wantCrouch && !p.crouch){ p.y += (P_H-P_H_CROUCH); p.crouch=true; }
-  else if(!wantCrouch && p.crouch){
+  const feetNow = p.y + pH(p);
+  const onOneWayNow = p.onGround && PLATFORMS.some(pl=> Math.abs(feetNow-pl.y)<2 && p.x+P_W>pl.x && p.x<pl.x+pl.w)
+                   && !ALL_SOLIDS.some(sol=> Math.abs(feetNow-sol.y)<2 && p.x+P_W>sol.x && p.x<sol.x+sol.w);
+  if(!p.onGround || p.climb) p.downT=0;
+  if(p.prone && (!p.onGround || p.climb)){
+    p.prone=false; p.aimLock=false; p.y -= (P_H-P_H_PRONE);
+    if(p.climb) p.crouch=false;
+  }
+  if(wantCrouch && !p.prone){
+    p.downT += dt;
+    if(!p.crouch){ p.y += (P_H-P_H_CROUCH); p.crouch=true; }
+    else if(p.downT>=PRONE_T){ p.y += (P_H_CROUCH-P_H_PRONE); p.crouch=false; p.prone=true; p.downT=0; }
+  }
+  else if(!wantCrouch && p.crouch && !p.prone){
     const head={x:p.x, y:p.y-(P_H-P_H_CROUCH), w:P_W, h:P_H};
     if(!ALL_SOLIDS.some(r=>rectsOverlap(head,r))){ p.y -= (P_H-P_H_CROUCH); p.crouch=false; }
   }
+  if(p.prone && !p.aimLock && !inp.down){
+    const head={x:p.x, y:p.y-(P_H_CROUCH-P_H_PRONE), w:P_W, h:P_H_CROUCH};
+    if(!ALL_SOLIDS.some(r=>rectsOverlap(head,r))){ p.y -= (P_H_CROUCH-P_H_PRONE); p.prone=false; p.crouch=true; p.downT=0; }
+  }
+  if(p.prone && p.jumpBuf>0 && !(inp.down && onOneWayNow)){
+    // jump stands her up instead of jumping (consumes the buffer);
+    // down+jump on a one-way platform still drops through (below)
+    const head={x:p.x, y:p.y-(P_H-P_H_PRONE), w:P_W, h:P_H};
+    p.jumpBuf=0; p.aimLock=false;
+    if(!ALL_SOLIDS.some(r=>rectsOverlap(head,r))){ p.y -= (P_H-P_H_PRONE); p.prone=false; }
+    else {
+      const h2={x:p.x, y:p.y-(P_H_CROUCH-P_H_PRONE), w:P_W, h:P_H_CROUCH};
+      if(!ALL_SOLIDS.some(r=>rectsOverlap(h2,r))){ p.y -= (P_H_CROUCH-P_H_PRONE); p.prone=false; p.crouch=true; }
+    }
+  }
+  // aim control while locked: the pad stick's Y is an absolute angle;
+  // keys nudge it. Facing (and with it the aim's horizontal direction)
+  // still follows left/right in the movement block below.
+  if(p.prone && p.aimLock){
+    if(inp.padStickY!==undefined && Math.abs(inp.padStickY)>0.15){
+      p.aimAng = Math.max(-1, Math.min(1, -inp.padStickY))*AIM_MAX;
+    } else {
+      if(inp.up) p.aimAng += 1.6*dt;
+      if(inp.down) p.aimAng -= 1.6*dt;
+      p.aimAng = Math.max(-AIM_MAX, Math.min(AIM_MAX, p.aimAng));
+    }
+  }
 
   // ladder check
-  const cx=p.x+P_W/2, cy=p.y+(p.crouch?P_H_CROUCH:P_H)/2;
+  const cx=p.x+P_W/2, cy=p.y+pH(p)/2;
   const ladder = LADDERS.find(l=> cx>l.x-6 && cx<l.x+l.w+6 && cy>l.y-72 && cy<l.y+l.h+8);
   const atTop = ladder && (p.y+pH(p)) <= ladder.y+4;
   const atBottom = ladder && (p.y+pH(p)) >= ladder.y+ladder.h-4;
@@ -418,8 +469,8 @@ function stepPlayer(s, inp, dt){
       p.y+=p.vy*dt;
       if(sp!==0) p.climbT+=dt*Math.abs(sp)*0.045; // climb anim advances only while actually moving
       if(ladder){ p.x=ladder.x+ladder.w/2-P_W/2;
-        if(p.y+(p.crouch?P_H_CROUCH:P_H) > ladder.y+ladder.h+4 && sp>0){ p.climb=false; }
-        if(p.y < ladder.y-((p.crouch?P_H_CROUCH:P_H))-4 && sp<0){ p.climb=false; p.y=ladder.y-(p.crouch?P_H_CROUCH:P_H); if(ladder.exitX!==undefined) p.x=ladder.exitX; }
+        if(p.y+pH(p) > ladder.y+ladder.h+4 && sp>0){ p.climb=false; }
+        if(p.y < ladder.y-pH(p)-4 && sp<0){ p.climb=false; p.y=ladder.y-pH(p); if(ladder.exitX!==undefined) p.x=ladder.exitX; }
       } else p.climb=false;
       // settle onto ground when climbing down onto a floor
       const r=playerRect(p);
@@ -435,7 +486,10 @@ function stepPlayer(s, inp, dt){
   // Air control is unaffected (only the ground target/excess use runSpd).
   const runSpd = (s.squallT>=24 && (p.x+P_W/2)<-80) ? RUN*0.75 : RUN;
   let target=0;
-  if(!p.crouch || !p.onGround){
+  if(p.prone && p.onGround){
+    // prone: crawl at CRAWL_SPD; aim-locked means planted (no movement)
+    if(!p.aimLock){ if(inp.left) target-=CRAWL_SPD; if(inp.right) target+=CRAWL_SPD; }
+  } else if(!p.crouch || !p.onGround){
     if(inp.left) target-=runSpd;
     if(inp.right) target+=runSpd;
   }
@@ -457,7 +511,7 @@ function stepPlayer(s, inp, dt){
   } else {
     const f=200*dt; p.vx = Math.abs(p.vx)<=f?0:p.vx-Math.sign(p.vx)*f; // gentle air decay, no input
   }
-  if(p.dashBuf>0 && s.dash && p.dashCd<=0 && p.dashT<=0){
+  if(p.dashBuf>0 && s.dash && p.dashCd<=0 && p.dashT<=0 && !p.prone){
     p.dashBuf=0;
     p.dashT=DASH_TIME; p.dashCd=DASH_CD;
     p.dashDir = inp.left?-1 : inp.right?1 : p.face; p.face=p.dashDir;
@@ -476,8 +530,8 @@ function stepPlayer(s, inp, dt){
   // jump: fires from the input buffer while grounded or in coyote time
   // (down+jump on a one-way platform = drop through instead). vx is left
   // untouched, so jumping out of a dash keeps the dash momentum.
-  const onOneWay = p.onGround && PLATFORMS.some(pl=> Math.abs((p.y+(p.crouch?P_H_CROUCH:P_H))-pl.y)<2 && p.x+P_W>pl.x && p.x<pl.x+pl.w)
-                   && !ALL_SOLIDS.some(sol=> Math.abs((p.y+(p.crouch?P_H_CROUCH:P_H))-sol.y)<2 && p.x+P_W>sol.x && p.x<sol.x+sol.w);
+  const onOneWay = p.onGround && PLATFORMS.some(pl=> Math.abs((p.y+pH(p))-pl.y)<2 && p.x+P_W>pl.x && p.x<pl.x+pl.w)
+                   && !ALL_SOLIDS.some(sol=> Math.abs((p.y+pH(p))-sol.y)<2 && p.x+P_W>sol.x && p.x<sol.x+sol.w);
   // wall jump (ability 2): fires from a slide, or within 0.10s of the last
   // wall contact, consuming the jump buffer like a ground jump. The arc is
   // fixed (exempt from the jump cut) so repeated kicks can gain height.
@@ -564,17 +618,43 @@ function stepPlayer(s, inp, dt){
 }
 /* ---------------- Combat ---------------- */
 function enemyRect(e){ return {x:e.x-13, y:e.floorY-54, w:26, h:54}; }
+// The rifle muzzle in world coords, per pose — measured on the drawn
+// art (feet-anchored, ~2x hitbox scale): stand 55 ahead / 89 up,
+// crouch 32 / 55, prone 73 / 26.
+function muzzlePos(p){
+  const feet=p.y+pH(p), cx=p.x+P_W/2;
+  if(p.prone) return {x:cx+p.face*73, y:feet-26};
+  if(p.crouch) return {x:cx+p.face*32, y:feet-55};
+  return {x:cx+p.face*55, y:feet-89};
+}
+// Free-ray shot used by the lock-aim: step along the direction until a
+// solid or an enemy rect stops the ray. Shared by the real shot and
+// the aim-line preview, so the line the player sees is the shot.
+function raycastShot(s, mx, my, dx, dy, maxD){
+  for(let d=4; d<=maxD; d+=4){
+    const x=mx+dx*d, y=my+dy*d;
+    for(const r of ALL_SOLIDS){ if(x>=r.x && x<=r.x+r.w && y>=r.y && y<=r.y+r.h) return {x, y, enemy:null}; }
+    for(const e of s.enemies){
+      if(!e.alive) continue;
+      const er=enemyRect(e);
+      if(x>=er.x-2 && x<=er.x+er.w+2 && y>=er.y-2 && y<=er.y+er.h+2) return {x, y, enemy:e};
+    }
+  }
+  return {x:mx+dx*maxD, y:my+dy*maxD, enemy:null};
+}
 function playerShoot(s){
   const p=s.player;
   if(p.shootCd>0 || p.climb) return null;
   p.shootCd=0.22; p.muzzleT=0.07;
-  // Shot origin = the rifle muzzle in the drawn art (Rei is drawn at 2x
-  // her hitbox, feet-anchored): standing muzzle ~39px ahead of center and
-  // ~94px above the feet; crouched ~30px ahead, ~52px above the feet.
-  // Matches the muzzle-flash position in drawRei.
-  const feet=p.y+(p.crouch?P_H_CROUCH:P_H), cx=p.x+P_W/2;
-  const mx = p.crouch ? cx+p.face*32 : cx+p.face*55;
-  const my = p.crouch ? feet-55 : feet-89;
+  const {x:mx, y:my} = muzzlePos(p);
+  if(p.prone && p.aimLock){
+    // lock-aim: a free ray along the aim angle — no auto-target
+    const dx=Math.cos(p.aimAng)*p.face, dy=-Math.sin(p.aimAng);
+    const hit=raycastShot(s, mx, my, dx, dy, 560);
+    s.tracers.push({x1:mx, y1:my, x2:hit.x, y2:hit.y, t:0.06});
+    if(hit.enemy){ const b=hit.enemy; b.hp-=1; if(b.hp<=0){ b.alive=false; s.kills++; startDeath(b); } return b; }
+    return null;
+  }
   let best=null, bestD=1e9;
   for(const e of s.enemies){
     if(!e.alive) continue;
@@ -632,6 +712,7 @@ function respawn(s){
   const p=s.player;
   p.x=200; p.y=644; p.vx=0; p.vy=0; p.hp=p.maxHp; p.dead=false; p.climb=false; p.invulnT=1.5;
   p.wallDir=0; p.wallT=9; p.wallSliding=false; p.wallLockT=0;
+  p.crouch=false; p.prone=false; p.aimLock=false; p.aimAng=0; p.downT=0;
   // regular agents revive; snipers stay dead (spec §6)
   for(const e of s.enemies) if(e.type==='agent'){ e.alive=true; e.hp=1; e.x=ENEMY_DEFS.find(d=>d.id===e.id).x; e.aimT=0; e.fireT=0;
     e.dead=false; e.deathT=0; e.deathPattern=null; e.moving=true; }
@@ -800,6 +881,7 @@ function storageClear(){
    path is not gated. */
 function applyPadInput(inp, pad){
   if(!pad) return inp;
+  inp.padStickY = pad.stickY; // raw stick Y: the lock-aim reads it as an absolute angle
   const ax=Math.abs(pad.stickX), ay=Math.abs(pad.stickY);
   if(ax>=ay){
     if(pad.stickX < -0.35) inp.left = true;
@@ -870,7 +952,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=048';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=050';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -884,6 +966,7 @@ loadArt('subway','assets/subway.jpg');
 loadArt('jungle-bg','assets/jungle-bg.jpg');
 loadArt('jungle-mid','assets/jungle-mid.jpg');
 loadArt('rei-wall','assets/rei-wall.png');
+loadArt('rei-prone','assets/rei-prone.png');
 loadArt('rubble','assets/rubble.png');
 loadArt('crate','assets/crate.png');
 loadArt('earth','assets/earth.jpg');
@@ -956,7 +1039,7 @@ function drawSquall(dt){
 
 /* --- character drawing --- */
 function drawRei(p){
-  const feet=p.y+(p.crouch?P_H_CROUCH:P_H), cx=p.x+P_W/2;
+  const feet=p.y+pH(p), cx=p.x+P_W/2;
   if(IMG.rei.ok){
     if(p.wallSliding && !p.onGround && IMG['rei-wall'].ok){
       // wall-slide pose (drawH 122): the art faces RIGHT with its
@@ -1007,6 +1090,10 @@ function drawRei(p){
       if(p.vy>=0 && IMG['rei-fall'].ok){ rec=IMG['rei-fall']; anchor=0.157; H=88.9; }
       else { rec=IMG['rei-jump']; anchor=0.155; H=89.1; }
       anim=true;
+    } else if(p.prone && p.onGround && IMG['rei-prone'].ok){
+      // prone art: drawH set by the head invariant (head renders the
+      // same 18.9px as the standing pose); anchor at the hips
+      rec=IMG['rei-prone']; anchor=0.407; H=47.1; anim=true;
     } else if(p.crouch && p.onGround && IMG['rei-crouch'].ok){
       rec=IMG['rei-crouch']; anchor=0.301; H=80.8; anim=true; // real crouch pose, NO squash
     } else if(p.landT>0 && p.onGround && Math.abs(p.vx)<=20 && !p.crouch && !p.climb && IMG['rei-crouch'].ok){
@@ -1018,6 +1105,7 @@ function drawRei(p){
     ctx.save(); ctx.translate(cx, feet); ctx.scale(noFlip?1:p.face,1);
     if(p.invulnT>0 && Math.floor(p.invulnT*14)%2===0) ctx.globalAlpha=0.35;
     if(!anim && p.crouch) ctx.scale(1,0.78);
+    if(!anim && p.prone) ctx.scale(1,0.36); // prone fallback if the art failed: squash to hitbox ratio
     if(!anim && p.dashT>0) ctx.rotate(0.07); // run art already leans; no tilt on anim frames
     ctx.drawImage(rec.img, -anchor*W, -H, W, H);
     if(!anim && p.muzzleT>0){ // flash at the standing art's rifle tip (x-frac 0.998, y-frac 0.150);
@@ -1279,7 +1367,7 @@ function drawWorld(s, dt){
     ctx.beginPath(); ctx.moveTo(wx-3,slab.roof-58); ctx.lineTo(wx+47,slab.roof-58); ctx.lineTo(wx+22,slab.roof-76); ctx.closePath(); ctx.fill();
     ctx.fillRect(wx+6, slab.roof-18, 5, 18); ctx.fillRect(wx+33, slab.roof-18, 5, 18);
   }
-  // ---- Area 2 jungle geometry: painted art (v0.4.5 — the user asked
+  // ---- Area 2 jungle geometry: painted art (v0.5.0 — the user asked
   // for objects as pictures, not flat code-drawn slabs). Every art path
   // falls back to the old flat fills if its image failed to load. ----
   const tileImg=(img,x,y,w,h,size)=>{
@@ -1499,6 +1587,20 @@ function drawWorld(s, dt){
     ctx.strokeStyle= t.enemy? 'rgba(255,90,100,0.9)':'rgba(255,230,170,0.9)'; ctx.lineWidth=2;
     ctx.beginPath(); ctx.moveTo(t.x1,t.y1); ctx.lineTo(t.x2,t.y2); ctx.stroke();
   }
+  // lock-aim line: the same raycast the shot uses, so the preview is exact
+  if(p.prone && p.aimLock){
+    const m=muzzlePos(p);
+    const dx=Math.cos(p.aimAng)*p.face, dy=-Math.sin(p.aimAng);
+    const hit=raycastShot(s, m.x, m.y, dx, dy, 560);
+    ctx.save();
+    ctx.strokeStyle= hit.enemy? 'rgba(255,70,80,0.85)' : 'rgba(255,120,130,0.45)';
+    ctx.lineWidth=1.5; ctx.setLineDash([7,7]);
+    ctx.beginPath(); ctx.moveTo(m.x,m.y); ctx.lineTo(hit.x,hit.y); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle='rgba(255,80,90,0.9)';
+    ctx.beginPath(); ctx.arc(hit.x,hit.y,3,0,7); ctx.fill();
+    ctx.restore();
+  }
   // player
   drawRei(p);
   ctx.restore(); // world space end
@@ -1623,6 +1725,7 @@ addEventListener('keydown', e=>{
   if(!e.repeat){
     if(e.code==='ArrowUp'||e.code==='KeyW'||e.code==='Space') jumpPulse=true;
     if(e.code==='ShiftLeft'||e.code==='ShiftRight'||e.code==='KeyX') dashPulse=true;
+    if(e.code==='KeyL' && started && typeof toggleAimLock==='function') toggleAimLock();
   }
   if(e.code==='KeyZ'||e.code==='KeyJ') shootPulse=true;
   keys[e.code]=true;
@@ -1709,11 +1812,20 @@ function bindPadButton(id, down, up){
 const resetJumpBtn = bindPadButton('btn-jump', ()=>{ pad.jump=true; pad.jumpEdge=true; }, ()=>{ pad.jump=false; });
 const resetShootBtn= bindPadButton('btn-shoot',()=>{ pad.shoot=true; }, ()=>{ pad.shoot=false; });
 const resetDashBtn = bindPadButton('btn-dash', ()=>{ pad.dashEdge=true; }, null);
+// Lock button: only exists while prone (visibility is synced in the
+// frame loop). Toggles the aim-lock; unlocking re-levels the aim.
+function toggleAimLock(){
+  const p=S.player;
+  if(!p.prone) return;
+  p.aimLock=!p.aimLock;
+  if(!p.aimLock) p.aimAng=0;
+}
+bindPadButton('btn-lock', ()=>{ toggleAimLock(); }, null);
 function resetPad(){
   stickReset(); resetJumpBtn(); resetShootBtn(); resetDashBtn();
   pad.jumpEdge=false; pad.dashEdge=false;
 }
-// Safety nets for lost pointer releases (v0.4.5): iOS Safari can drop a
+// Safety nets for lost pointer releases (v0.5.0): iOS Safari can drop a
 // pointerup/pointercancel pair entirely — a long-press callout or a
 // system gesture steals the touch — leaving the stick "locked" with its
 // last tilt applied while new touches are rejected (stickPid stays set).
@@ -1781,12 +1893,17 @@ function frame(now){
       clearOpen=true; syncPad();
       const sec=Math.round(S.t);
       $('clear-title').textContent='AREA 2 CLEAR — 傍受小屋に到達';
-      $('clear-note').textContent='試作 v0.4.5 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
+      $('clear-note').textContent='試作 v0.5.0 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
       $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ 壁蹴り取得済み';
       $('clear-wrap').style.display='flex';
     }
     if(S.dirty && S.inSafeHouse) storageSave(S);
     syncHud();
+    // the lock button exists only while prone; lit while aim-locked
+    const lk=$('btn-lock'), showLock=!!S.player.prone;
+    const wantDisp = showLock? 'block':'none';
+    if(lk.style.display!==wantDisp) lk.style.display=wantDisp;
+    lk.classList.toggle('active', !!(showLock && S.player.aimLock));
   }
   if(started) drawWorld(S, dt);
   if(mapOpen) drawMap(S);
@@ -2273,6 +2390,53 @@ function runTests(){
     ok('T45 ravine pit escape via the vine ladder (no abilities)', out,
        'x='+Math.round(p.x)+' feet='+(p.y+pH(p)));
   }
+  // T46: prone entry/exit — hold down: crouch at once, prone after
+  // PRONE_T; release: back to crouch, then standing.
+  {
+    const s=createState(); const p=s.player;
+    p.x=-1000; p.y=700-P_H; p.onGround=true;
+    const dn=baseInp(); dn.down=true;
+    for(let i=0;i<12;i++) stepWorld(s, dn, DT); // 0.2s
+    const midOk = p.crouch && !p.prone;
+    for(let i=0;i<24;i++) stepWorld(s, dn, DT); // 0.6s total
+    const proneOk = p.prone && !p.crouch && pH(p)===P_H_PRONE && Math.abs((p.y+pH(p))-700)<0.01;
+    const up=baseInp();
+    stepWorld(s, up, DT); // one frame: prone -> crouch (the stand-up follows on later frames)
+    const backOk = !p.prone && p.crouch;
+    for(let i=0;i<6;i++) stepWorld(s, up, DT);
+    const standOk = !p.crouch && pH(p)===P_H;
+    ok('T46 prone: hold down -> crouch -> prone -> release climbs back', midOk && proneOk && backOk && standOk,
+       'mid='+midOk+' prone='+proneOk+' back='+backOk+' stand='+standOk);
+  }
+  // T47: lock-aim free ray — prone + locked at +50 degrees kills an
+  // enemy up-right along the ray (auto-target could not pick it: it
+  // sits outside the horizontal band from a standing muzzle too).
+  {
+    const s=createState(); const p=s.player;
+    p.x=-1000; p.y=700-P_H_PRONE; p.onGround=true; p.prone=true; p.aimLock=true;
+    p.aimAng=50*Math.PI/180; p.face=1;
+    const m=muzzlePos(p);
+    const e=s.enemies[0];
+    e.x=Math.round(m.x+200*Math.cos(p.aimAng)); e.floorY=Math.round(m.y-200*Math.sin(p.aimAng))+27;
+    e.alive=true; e.hp=1;
+    const hit=playerShoot(s);
+    ok('T47 lock-aim ray hits an enemy at +50 degrees', !!hit && !e.alive,
+       'enemyAt='+e.x+','+e.floorY+' hit='+(hit?hit.id:null));
+  }
+  // T48: prone locomotion — crawl is capped at CRAWL_SPD, and the
+  // aim-lock plants her (stick moves the aim, not the body).
+  {
+    const s=createState(); const p=s.player;
+    p.x=-1000; p.y=700-P_H_PRONE; p.onGround=true; p.prone=true;
+    const rt=baseInp(); rt.right=true; rt.down=true;
+    let v=0;
+    for(let i=0;i<60;i++){ stepWorld(s, rt, DT); v=p.vx; }
+    const crawlOk = v>0 && v<=CRAWL_SPD+0.5;
+    p.aimLock=true;
+    for(let i=0;i<30;i++){ stepWorld(s, rt, DT); v=p.vx; }
+    ok('T48 prone crawl capped; aim-lock plants the body', crawlOk && Math.abs(v)<0.5,
+       'crawl v ok='+crawlOk+' locked vx='+v.toFixed(1));
+  }
   return {pass, fail, log};
 }
 const __host = (typeof window!=='undefined') ? window : globalThis;
@@ -2282,7 +2446,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.4.5 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.5.0 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
