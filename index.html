@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.6.5)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.6.6)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -154,7 +154,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.6.5</div>
+    <div id="version">prototype v0.6.6</div>
   </div>
 
   <pre id="testout"></pre>
@@ -169,7 +169,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.6.5
+   REDLINE AGENT — Backtrack Protocol  prototype v0.6.6
    Single-file Metroidvania slice: Areas 1–2 "都会・夜／ジャングル"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -293,7 +293,7 @@ const GRAV=1600, RUN=272, JUMP=580, DASH_SPEED=780, DASH_TIME=0.16, DASH_CD=0.55
 const COYOTE_T=0.10, JUMPBUF_T=0.12, DASHBUF_T=0.12;
 const P_W=26, P_H=56, P_H_CROUCH=36, P_H_PRONE=20;
 const PRONE_T=0.35;            // hold down this long (s) past crouch to go prone
-const AIM_MAX=Math.PI/3;       // lock-aim elevation limit: +/-60 degrees
+const AIM_UP=25*Math.PI/180;   // lock-aim elevation range: 0..+25 degrees only (user-adopted 2026-12-04; no down-aim, no steep up-aim)
 const CRAWL_SPD=55;            // prone crawl speed (px/s)
 
 /* ---------------- State ---------------- */
@@ -440,11 +440,11 @@ function stepPlayer(s, inp, dt){
   // still follows left/right in the movement block below.
   if(p.prone && p.aimLock){
     if(inp.padStickY!==undefined && Math.abs(inp.padStickY)>0.15){
-      p.aimAng = Math.max(-1, Math.min(1, -inp.padStickY))*AIM_MAX;
+      p.aimAng = Math.max(0, Math.min(1, -inp.padStickY))*AIM_UP;
     } else {
       if(inp.up) p.aimAng += 1.6*dt;
       if(inp.down) p.aimAng -= 1.6*dt;
-      p.aimAng = Math.max(-AIM_MAX, Math.min(AIM_MAX, p.aimAng));
+      p.aimAng = Math.max(0, Math.min(AIM_UP, p.aimAng));
     }
   }
 
@@ -620,41 +620,30 @@ function stepPlayer(s, inp, dt){
 function enemyRect(e){ return {x:e.x-13, y:e.floorY-54, w:26, h:54}; }
 // The rifle muzzle in world coords, per pose — measured on the drawn
 // art (feet-anchored, ~2x hitbox scale): stand 42 ahead / 87 up,
-// crouch 46 / 45, prone per-frame in PRONE_AIM (from the hip anchor).
-// Prone aim frames: sel = angle used to PICK the frame (the
-// head-down frame stands in for negative angles — a prone rifle
-// barely tilts below level), ang = the frame's measured barrel
-// angle, mx/my = its measured muzzle (game px ahead / up from the
-// feet-centre). The leftover angle (aim minus frame angle) rocks
-// the body rigidly around the chest ground contact, capped at
-// +-25 degrees; the muzzle rides the same rotation.
-const PRONE_AIM=[
-  {key:'rei-prone-dn', sel:-0.20, ang: 0.13, mx:89, my:18},
-  {key:'rei-prone-lv', sel: 0.05, ang: 0.13, mx:89, my:18},
-  {key:'rei-prone-u1', sel: 0.45, ang: 0.63, mx:66, my:86},
-  {key:'rei-prone-u2', sel: 0.85, ang: 0.76, mx:46, my:97},
-];
-const PRONE_PIV_OFF=30; // chest contact ahead of centre (mirrors drawRei's pivot)
-function proneFrame(p){
-  if(!p.aimLock) return PRONE_AIM[1];
-  let best=PRONE_AIM[0], bd=1e9;
-  for(const f of PRONE_AIM){ const d=Math.abs(f.sel-p.aimAng); if(d<bd){ bd=d; best=f; } }
-  return best;
-}
-function proneResid(p){
-  const f=proneFrame(p);
-  return Math.max(-0.44, Math.min(0.44, p.aimAng-f.ang));
-}
+// crouch 46 / 45, prone via PRONE_LV + the front warp (below).
+// Prone lock-aim (user-adopted 2026-12-04): the elevation range
+// is 0..+25 degrees ONLY — no down-aim, no steep up-aim. A single
+// frame (the level prone) covers the whole range: only the part
+// of the art AHEAD of the hips rotates (the front warp), so the
+// legs never leave the ground (no shrimp-arch), and the muzzle
+// rides the same rotation, staying on the shot line. Measured on
+// rei-prone-lv.png (372x227 canvas px): hip pivot (160,205),
+// muzzle tip (362,163), true barrel angle 3.2 degrees. (The dn /
+// u1 / u2 frames' barrels measure ~0 / 60 / 82 degrees — outside
+// the adopted range, so those assets stay unused.)
+const PRONE_LV={ key:'rei-prone-lv', ang:0.056, hipX:160, pivY:205, tipX:362, tipY:163, cw:372, ch:227 };
+function proneFrame(p){ return PRONE_LV; }
+function proneWarp(p){ return p.aimLock ? (p.aimAng-PRONE_LV.ang) : 0; }
 function muzzlePos(p){
   const feet=p.y+pH(p), cx=p.x+P_W/2;
   if(p.prone){
-    const f=proneFrame(p);
-    if(p.aimLock){
-      const A=proneResid(p), u=f.mx-PRONE_PIV_OFF, v=f.my;
-      return { x: cx + p.face*(PRONE_PIV_OFF + u*Math.cos(A)-v*Math.sin(A)),
-               y: feet - (u*Math.sin(A)+v*Math.cos(A)) };
-    }
-    return {x:cx+p.face*f.mx, y:feet-f.my};
+    const L=proneWarp(p), k=100/PRONE_LV.ch; // prone art is drawn H=100
+    const W=100*PRONE_LV.cw/PRONE_LV.ch;
+    const hipGX=(PRONE_LV.hipX/PRONE_LV.cw-0.446)*W;   // hip pivot rel to centre (anchor 0.446)
+    const hipGY=(PRONE_LV.ch-PRONE_LV.pivY)*k;          // hip pivot height above the feet
+    const ta=(PRONE_LV.tipX-PRONE_LV.hipX)*k, tu=(PRONE_LV.pivY-PRONE_LV.tipY)*k; // tip rel to hip (ahead/up)
+    const c=Math.cos(L), s=Math.sin(L);
+    return { x: cx + p.face*(hipGX + ta*c - tu*s), y: feet - (hipGY + ta*s + tu*c) };
   }
   if(p.crouch) return {x:cx+p.face*46, y:feet-45};
   return {x:cx+p.face*42, y:feet-87};
@@ -984,7 +973,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=220';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=230';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -999,9 +988,9 @@ loadArt('jungle-bg','assets/jungle-bg.jpg');
 loadArt('jungle-mid','assets/jungle-mid.jpg');
 loadArt('rei-wall','assets/rei-wall.png');
 loadArt('rei-prone','assets/rei-prone.png');
-// Prone aim frames (v0.6.5): level / head-down / up-mid / up-high,
-// cut from the prone-sweep segment of the motion-chain video; one
-// shared canvas, measured angles + muzzles in PRONE_AIM below.
+// Prone frames on one shared canvas. Only the level frame is
+// used (the adopted 0..+25 aim range + the front warp, PRONE_LV
+// below); dn / u1 / u2 stay loaded but unused.
 loadArt('rei-prone-lv','assets/rei-prone-lv.png');
 loadArt('rei-prone-dn','assets/rei-prone-dn.png');
 loadArt('rei-prone-u1','assets/rei-prone-u1.png');
@@ -1016,7 +1005,7 @@ loadArt('rock','assets/rock.png');
 // Rei walk/run animation frames, cut from generated video. Each set
 // shares one canvas size; if ANY frame of a set fails, that set is not used
 // and drawRei falls back to the standing rei.png for it.
-// Rei's art: from v0.6.5 the ground poses (stand / walk / run /
+// Rei's art: from v0.6.6 the ground poses (stand / walk / run /
 // crouch / prone set) come from ONE motion-chain video plus its
 // stand-walk-run companion, so the whole set shares one style;
 // the walk set is 20 frames, the run set is 8.
@@ -1114,7 +1103,7 @@ function drawRei(p){
     // (measured meta); each falls back to the standing pose (crouch then
     // keeps its 0.78 squash) when its art failed to load.
     let H=104.9;
-    let rec=IMG.rei, anchor=0.435, anim=false, noFlip=false, proneRot=0;
+    let rec=IMG.rei, anchor=0.435, anim=false, noFlip=false, proneWarpA=0;
     const aidx=Math.floor(p.walkT*0.75)%8;      // run set: 8 frames
     const widx=Math.floor(p.walkT*1.31)%14;     // walk set: 14 frames, same cycle length
     if(p.dashT>0 && artSetOk('rei-run-')){
@@ -1131,14 +1120,11 @@ function drawRei(p){
       else { rec=IMG['rei-jump']; anchor=0.420; H=66.7; }
       anim=true;
     } else if(p.prone && p.onGround && IMG['rei-prone-lv'].ok){
-      // prone aim frames share one canvas; anchor at the hips,
-      // scale matched by eye against the standing pose. While
-      // aim-locked the nearest frame is drawn and the leftover
-      // angle rocks it around the chest contact (see below).
-      const pf=proneFrame(p);
-      rec=(IMG[pf.key] && IMG[pf.key].ok)?IMG[pf.key]:IMG['rei-prone-lv'];
+      // prone: one level frame covers the adopted 0..+25 aim
+      // range via the front warp (see the draw block below).
+      rec=IMG['rei-prone-lv'];
       anchor=0.446; H=100; anim=true;
-      proneRot = p.aimLock ? proneResid(p) : 0;
+      proneWarpA = p.aimLock ? proneWarp(p) : 0;
     } else if(p.crouch && p.onGround && IMG['rei-crouch'].ok){
       rec=IMG['rei-crouch']; anchor=0.361; H=67.6; anim=true; // kneeling crouch pose, NO squash
     } else if(p.landT>0 && p.onGround && Math.abs(p.vx)<=20 && !p.crouch && !p.climb && IMG['rei-crouch'].ok){
@@ -1148,18 +1134,24 @@ function drawRei(p){
     }
     const W=H*rec.img.naturalWidth/rec.img.naturalHeight;
     ctx.save(); ctx.translate(cx, feet); ctx.scale(noFlip?1:p.face,1);
-    if(proneRot){
-      // rock the prone frame around the ground contact point under
-      // her chest (x-frac 0.626 of the art) by the leftover angle the
-      // frame itself does not cover; muzzlePos mirrors this pivot
-      const pivX=(0.626-anchor)*W;
-      ctx.translate(pivX,0); ctx.rotate(-proneRot); ctx.translate(-pivX,0);
-    }
     if(p.invulnT>0 && Math.floor(p.invulnT*14)%2===0) ctx.globalAlpha=0.35;
     if(!anim && p.crouch) ctx.scale(1,0.78);
     if(!anim && p.prone) ctx.scale(1,0.36); // prone fallback if the art failed: squash to hitbox ratio
     if(!anim && p.dashT>0) ctx.rotate(0.07); // run art already leans; no tilt on anim frames
-    ctx.drawImage(rec.img, -anchor*W, -H, W, H);
+    if(proneWarpA){
+      // front warp: the slice ahead of the hips rotates around the
+      // hip pivot; the rear slice (the legs) is drawn unrotated on
+      // top, so the legs never leave the ground (no shrimp-arch).
+      // muzzlePos mirrors this exact transform.
+      const img=rec.img, k=H/PRONE_LV.ch, sx=PRONE_LV.hipX+10;
+      const hipDX=(PRONE_LV.hipX/PRONE_LV.cw-anchor)*W, hipDY=-(PRONE_LV.ch-PRONE_LV.pivY)*k;
+      ctx.save(); ctx.translate(hipDX, hipDY); ctx.rotate(-proneWarpA);
+      ctx.drawImage(img, sx,0, PRONE_LV.cw-sx,PRONE_LV.ch, sx*k-anchor*W-hipDX, -H-hipDY, (PRONE_LV.cw-sx)*k, H);
+      ctx.restore();
+      ctx.drawImage(img, 0,0, sx,PRONE_LV.ch, -anchor*W, -H, sx*k, H);
+    } else {
+      ctx.drawImage(rec.img, -anchor*W, -H, W, H);
+    }
     if(!anim && p.muzzleT>0){ // flash at the standing art's rifle tip (x-frac 0.989, y-frac 0.165);
       // skipped on anim frames (tip sits elsewhere per pose) — the shot tracer still shows.
       ctx.fillStyle='rgba(255,210,120,0.95)';
@@ -1419,7 +1411,7 @@ function drawWorld(s, dt){
     ctx.beginPath(); ctx.moveTo(wx-3,slab.roof-58); ctx.lineTo(wx+47,slab.roof-58); ctx.lineTo(wx+22,slab.roof-76); ctx.closePath(); ctx.fill();
     ctx.fillRect(wx+6, slab.roof-18, 5, 18); ctx.fillRect(wx+33, slab.roof-18, 5, 18);
   }
-  // ---- Area 2 jungle geometry: painted art (v0.6.5 — the user asked
+  // ---- Area 2 jungle geometry: painted art (v0.6.6 — the user asked
   // for objects as pictures, not flat code-drawn slabs). Every art path
   // falls back to the old flat fills if its image failed to load. ----
   const tileImg=(img,x,y,w,h,size)=>{
@@ -1877,7 +1869,7 @@ function resetPad(){
   stickReset(); resetJumpBtn(); resetShootBtn(); resetDashBtn();
   pad.jumpEdge=false; pad.dashEdge=false;
 }
-// Safety nets for lost pointer releases (v0.6.5): iOS Safari can drop a
+// Safety nets for lost pointer releases (v0.6.6): iOS Safari can drop a
 // pointerup/pointercancel pair entirely — a long-press callout or a
 // system gesture steals the touch — leaving the stick "locked" with its
 // last tilt applied while new touches are rejected (stickPid stays set).
@@ -1945,7 +1937,7 @@ function frame(now){
       clearOpen=true; syncPad();
       const sec=Math.round(S.t);
       $('clear-title').textContent='AREA 2 CLEAR — 傍受小屋に到達';
-      $('clear-note').textContent='試作 v0.6.5 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
+      $('clear-note').textContent='試作 v0.6.6 はここまで。次エリア「紛争地帯」（破砕弾）へ続く想定です。';
       $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ 壁蹴り取得済み';
       $('clear-wrap').style.display='flex';
     }
@@ -2460,19 +2452,20 @@ function runTests(){
     ok('T46 prone: hold down -> crouch -> prone -> release climbs back', midOk && proneOk && backOk && standOk,
        'mid='+midOk+' prone='+proneOk+' back='+backOk+' stand='+standOk);
   }
-  // T47: lock-aim free ray — prone + locked at +50 degrees kills an
-  // enemy up-right along the ray (auto-target could not pick it: it
-  // sits outside the horizontal band from a standing muzzle too).
+  // T47: lock-aim free ray — prone + locked at +20 degrees (inside
+  // the adopted 0..+25 range) kills an enemy up-right along the ray
+  // (auto-target could not pick it: it sits outside the horizontal
+  // band from a standing muzzle too).
   {
     const s=createState(); const p=s.player;
     p.x=-1000; p.y=700-P_H_PRONE; p.onGround=true; p.prone=true; p.aimLock=true;
-    p.aimAng=50*Math.PI/180; p.face=1;
+    p.aimAng=20*Math.PI/180; p.face=1;
     const m=muzzlePos(p);
     const e=s.enemies[0];
     e.x=Math.round(m.x+200*Math.cos(p.aimAng)); e.floorY=Math.round(m.y-200*Math.sin(p.aimAng))+27;
     e.alive=true; e.hp=1;
     const hit=playerShoot(s);
-    ok('T47 lock-aim ray hits an enemy at +50 degrees', !!hit && !e.alive,
+    ok('T47 lock-aim ray hits an enemy at +20 degrees', !!hit && !e.alive,
        'enemyAt='+e.x+','+e.floorY+' hit='+(hit?hit.id:null));
   }
   // T48: prone locomotion — crawl is capped at CRAWL_SPD, and the
@@ -2489,16 +2482,16 @@ function runTests(){
     ok('T48 prone crawl capped; aim-lock plants the body', crawlOk && Math.abs(v)<0.5,
        'crawl v ok='+crawlOk+' locked vx='+v.toFixed(1));
   }
-  // T49: the prone aim frames carry the muzzle — at the top frame's
-  // angle (+66 degrees) it sits far higher than the level frame's,
-  // so the shot starts where the drawn rifle actually points.
+  // T49: the front warp carries the muzzle — at the top of the
+  // adopted range (+23 degrees) it sits well above the level
+  // muzzle, so the shot starts where the drawn rifle points.
   {
     const s=createState(); const p=s.player;
     p.x=-1000; p.y=700-P_H_PRONE; p.prone=true; p.aimLock=true; p.face=1;
     p.aimAng=0; const m0=muzzlePos(p);
-    p.aimAng=1.16; const m66=muzzlePos(p);
-    ok('T49 prone aim frames move the muzzle', m66.y<m0.y-30,
-       'level=('+m0.x.toFixed(0)+','+m0.y.toFixed(0)+') top=('+m66.x.toFixed(0)+','+m66.y.toFixed(0)+')');
+    p.aimAng=0.40; const m23=muzzlePos(p);
+    ok('T49 prone front warp moves the muzzle', m23.y<m0.y-20,
+       'level=('+m0.x.toFixed(0)+','+m0.y.toFixed(0)+') top=('+m23.x.toFixed(0)+','+m23.y.toFixed(0)+')');
   }
   return {pass, fail, log};
 }
@@ -2509,7 +2502,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.6.5 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.6.6 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
