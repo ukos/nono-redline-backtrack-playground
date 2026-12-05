@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.13.10)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.13.11)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -164,7 +164,7 @@
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button>
     <button class="btn" id="btn-resume">▶ つづける</button></div>
-    <div id="version">prototype v0.13.10</div>
+    <div id="version">prototype v0.13.11</div>
   </div>
 
   <pre id="testout"></pre>
@@ -179,7 +179,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.13.10
+   REDLINE AGENT — Backtrack Protocol  prototype v0.13.11
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -493,6 +493,8 @@ function groundFracFromRows(rows){
   while(b>0 && rows[b] < mx*0.25) b--;
   return (h-1-b)/h;
 }
+function agentScaleK(e){ return e.type==='heavy'? 1.3 : (e.type==='runner'? 0.95 : 1); }
+function duckSquash(e){ return (e.alive && e.type==='runner' && e.ducking)? 0.82 : 1; }
 function bgmTrackFor(p){
   const cx=p.x+13, cy=p.feet-28;
   if(cy>3000) return 'toccata';
@@ -1566,7 +1568,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=410';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=420';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -1915,7 +1917,9 @@ function deathGroundFrac(rec){
 }
 function drawAgent(e){
   const er=enemyRect(e), cx=er.x+13, feet=e.floorY;
-  const K = e.type==='heavy'? 1.3 : (e.type==='runner'? (e.ducking? 0.78 : 0.95) : 1); // heavy bigger; a ducking runner reads low
+  const K = agentScaleK(e); // heavy bigger; the runner's size never changes with state
+  const sq = duckSquash(e); // a ducking runner squashes vertically (a crouch), he does not shrink
+  const drawA=(rec,h,anch)=>{ if(sq<1){ ctx.save(); ctx.translate(cx,feet); ctx.scale(1,sq); ctx.translate(-cx,-feet); drawArt(rec,cx,feet,h,e.dir>0,anch); ctx.restore(); } else drawArt(rec,cx,feet,h,e.dir>0,anch); };
   if(!e.alive && e.dead){
     // corpse: play the fall set for this enemy's pattern (frames at 0.14s),
     // then hold frame 3 while corpseAlpha fades it out. Anchored at the death
@@ -1933,18 +1937,18 @@ function drawAgent(e){
     // patrol walk cycle: frames advance ∝ distance (walkT), art faces
     // left, flip when he faces right. 10 frames at *0.9375 keeps
     // the same cycle duration the 8-frame set had at *0.75.
-    drawArt(IMG['agent-walk-'+(Math.floor(e.walkT*0.75)%8)], cx, feet, 108.3*K, e.dir>0, 0.509);
+    drawA(IMG['agent-walk-'+(Math.floor(e.walkT*0.75)%8)], 108.3*K, 0.509);
     return;
   }
   if(e.alive && !e.moving && IMG['agent-ready'].ok){
     // stationary at his post (alert / aiming): ready stance art
-    drawArt(IMG['agent-ready'], cx, feet, 106*K, e.dir>0, 0.766);
+    drawA(IMG['agent-ready'], 106*K, 0.766);
     return;
   }
   if(IMG.agent.ok){
     // realized sprite: ~2x hitbox height, feet on floorY. Art faces left and
     // its stance sits at x-frac 0.70 of the frame; flip when he faces right.
-    drawArt(IMG.agent, cx, feet, 108*K, e.dir>0, 0.503);
+    drawA(IMG.agent, 108*K, 0.503);
     return;
   }
   ctx.save(); ctx.translate(cx,feet); ctx.scale(e.dir,1);
@@ -4106,12 +4110,22 @@ function runTests(){
       Math.abs(groundFracFromRows(rows)-0.20)<0.011 && groundFracFromRows(rows2)<=0.02,
       'frac='+groundFracFromRows(rows).toFixed(3)+'/'+groundFracFromRows(rows2).toFixed(3));
   }
+  // T97: the runner's draw size is state-independent; ducking is a squash, and corpses never squash
+  {
+    ok('T97 runner size constant; duck = vertical squash only; corpse unsquashed',
+      agentScaleK({type:'runner', ducking:true})===0.95 && agentScaleK({type:'runner', ducking:false})===0.95 &&
+      agentScaleK({type:'heavy'})===1.3 && agentScaleK({type:'agent'})===1 &&
+      duckSquash({type:'runner', ducking:true, alive:true})===0.82 &&
+      duckSquash({type:'runner', ducking:false, alive:true})===1 &&
+      duckSquash({type:'runner', ducking:true, alive:false})===1,
+      'K runner duck='+agentScaleK({type:'runner', ducking:true}));
+  }
   return {pass, fail, log};
 }
 const __host = (typeof window!=='undefined') ? window : globalThis;
 __host.__RL = { createState, stepWorld, stepPlayer, playerShoot, playerCovered, gateStatus,
   serialize, applySave, runTests, applyPadInput, ENEMY_DEFS, LADDERS, DASH_ITEM, WALL_ITEM, LISTENING_POST,
-  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, rgbToHsv, groundFracFromRows };
+  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, rgbToHsv, groundFracFromRows, agentScaleK, duckSquash };
 if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
