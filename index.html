@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.13.9)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.13.10)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -164,7 +164,7 @@
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button>
     <button class="btn" id="btn-resume">▶ つづける</button></div>
-    <div id="version">prototype v0.13.9</div>
+    <div id="version">prototype v0.13.10</div>
   </div>
 
   <pre id="testout"></pre>
@@ -179,7 +179,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.13.9
+   REDLINE AGENT — Backtrack Protocol  prototype v0.13.10
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -447,7 +447,51 @@ function createTitleGate(){
 function bgmWanted(sel){
   if(!sel.bgmOn) return null;
   if(!sel.started) return sel.armed? 'toccata' : null;
-  return bgmTrackFor(sel.player);
+  return 'toccata';
+}
+function rgbToHsv(r,g,b){
+  r/=255; g/=255; b/=255;
+  const mx=Math.max(r,g,b), mn=Math.min(r,g,b), d=mx-mn;
+  let h=0;
+  if(d>0){ if(mx===r) h=((g-b)/d)%6; else if(mx===g) h=(b-r)/d+2; else h=(r-g)/d+4; h*=60; if(h<0) h+=360; }
+  return [h, mx===0?0:d/mx, mx];
+}
+function hsvToRgb(h,s,v){
+  const c=v*s, x=c*(1-Math.abs(((h/60)%2)-1)), m=v-c;
+  let r=0,g=0,b=0;
+  if(h<60){ r=c; g=x; } else if(h<120){ r=x; g=c; } else if(h<180){ g=c; b=x; }
+  else if(h<240){ g=x; b=c; } else if(h<300){ r=x; b=c; } else { r=c; b=x; }
+  return [Math.round((r+m)*255), Math.round((g+m)*255), Math.round((b+m)*255)];
+}
+// Rei's suit reads teal (mean hue ~200) against the reference's navy (~215).
+// Measure each image's suit family and rotate it to the reference hue.
+function correctSuitPixels(buf){
+  let sum=0, n=0;
+  for(let i=0;i<buf.length;i+=4){
+    if(buf[i+3]<200) continue;
+    const hsv=rgbToHsv(buf[i],buf[i+1],buf[i+2]);
+    if(hsv[0]>=165 && hsv[0]<=220 && hsv[1]>=0.25 && hsv[2]>=0.05 && hsv[2]<=0.45){ sum+=hsv[0]; n++; }
+  }
+  if(!n) return 0;
+  const delta=Math.max(0, Math.min(25, 215-(sum/n)));
+  if(delta<2) return 0;
+  for(let i=0;i<buf.length;i+=4){
+    if(buf[i+3]<128) continue;
+    const hsv=rgbToHsv(buf[i],buf[i+1],buf[i+2]);
+    if(hsv[0]>=158 && hsv[0]<=228 && hsv[1]>=0.16 && hsv[2]>=0.035 && hsv[2]<=0.6){
+      const rgb=hsvToRgb((hsv[0]+delta)%360, hsv[1], hsv[2]);
+      buf[i]=rgb[0]; buf[i+1]=rgb[1]; buf[i+2]=rgb[2];
+    }
+  }
+  return delta;
+}
+function groundFracFromRows(rows){
+  const h=rows.length; if(!h) return 0;
+  let mx=0; for(let i=0;i<h;i++) if(rows[i]>mx) mx=rows[i];
+  if(!mx) return 0;
+  let b=h-1;
+  while(b>0 && rows[b] < mx*0.25) b--;
+  return (h-1-b)/h;
 }
 function bgmTrackFor(p){
   const cx=p.x+13, cy=p.feet-28;
@@ -1505,11 +1549,24 @@ const midLayer  = makeSkyline(0.55, 505, '#0e1830', '#ffe9b0', 987, 70, 200);
 const IMG={};
 function loadArt(key, src){
   const rec={img:new Image(), ok:false};
-  rec.img.onload =()=>{ rec.ok=true; };
+  rec.img.onload =()=>{
+    if(key.indexOf('rei')===0){
+      try{
+        const im=rec.img, cv=document.createElement('canvas');
+        cv.width=im.naturalWidth; cv.height=im.naturalHeight;
+        Object.defineProperties(cv,{naturalWidth:{value:im.naturalWidth}, naturalHeight:{value:im.naturalHeight}});
+        const cx2=cv.getContext('2d');
+        cx2.drawImage(im,0,0);
+        const id=cx2.getImageData(0,0,cv.width,cv.height);
+        if(correctSuitPixels(id.data)){ cx2.putImageData(id,0,0); rec.img=cv; }
+      }catch(e){ /* keep the original image */ }
+    }
+    rec.ok=true;
+  };
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=400';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=410';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -1841,6 +1898,21 @@ function corpseAlpha(e){
   const total=4*0.14+3.5; // fall frames + corpse hold; fade over the final 0.7s
   return t>total-0.7 ? Math.max(0, (total-t)/0.7) : 1;
 }
+const deathGroundCache=new WeakMap();
+function deathGroundFrac(rec){
+  if(deathGroundCache.has(rec)) return deathGroundCache.get(rec);
+  let frac=0;
+  try{
+    const im=rec.img, cv=document.createElement('canvas');
+    cv.width=im.naturalWidth; cv.height=im.naturalHeight;
+    const cx2=cv.getContext('2d'); cx2.drawImage(im,0,0);
+    const d=cx2.getImageData(0,0,cv.width,cv.height).data, rows=new Array(cv.height).fill(0);
+    for(let y=0;y<cv.height;y++) for(let x=0;x<cv.width;x++) if(d[(y*cv.width+x)*4+3]>30) rows[y]++;
+    frac=groundFracFromRows(rows);
+  }catch(e){ frac=0; }
+  deathGroundCache.set(rec, frac);
+  return frac;
+}
 function drawAgent(e){
   const er=enemyRect(e), cx=er.x+13, feet=e.floorY;
   const K = e.type==='heavy'? 1.3 : (e.type==='runner'? (e.ducking? 0.78 : 0.95) : 1); // heavy bigger; a ducking runner reads low
@@ -1853,7 +1925,7 @@ function drawAgent(e){
     const pat=e.deathPattern||'back', key='agent-death-'+pat+'-', dm=DEATH_META[pat];
     const fi=Math.min(3, Math.floor((e.deathT||0)/0.14));
     ctx.save(); ctx.globalAlpha=corpseAlpha(e);
-    if(artSetOkN(key,4)){ drawArt(IMG[key+fi], cx, feet, dm.h*K, e.dir>0, dm.a); ctx.restore(); return; }
+    if(artSetOkN(key,4)){ const rec=IMG[key+fi]; ctx.translate(0, deathGroundFrac(rec)*dm.h*K); drawArt(rec, cx, feet, dm.h*K, e.dir>0, dm.a); ctx.restore(); return; }
     if(IMG.agent.ok){ drawArt(IMG.agent, cx, feet, 108, e.dir>0, 0.503); ctx.restore(); return; }
     ctx.restore();
   }
@@ -3999,20 +4071,47 @@ function runTests(){
   {
     const mk=(x,feet)=>{ const p=createState().player; p.x=x; p.feet=feet; return p; };
     const a1=mk(1000,1010), a8=mk(44300,3440);
-    ok('T94 bgmWanted: title armed -> toccata; title unarmed/off -> silent; game A1 silent, A8 toccata',
+    ok('T94 bgmWanted: title armed -> toccata; title unarmed/off -> silent; in-game toccata everywhere',
       bgmWanted({started:false, bgmOn:true, armed:true, player:a1})==='toccata' &&
       bgmWanted({started:false, bgmOn:true, armed:false, player:a1})===null &&
       bgmWanted({started:false, bgmOn:false, armed:true, player:a1})===null &&
-      bgmWanted({started:true, bgmOn:true, armed:true, player:a1})===null &&
+      bgmWanted({started:true, bgmOn:true, armed:true, player:a1})==='toccata' &&
       bgmWanted({started:true, bgmOn:true, armed:true, player:a8})==='toccata' &&
       bgmWanted({started:true, bgmOn:false, armed:true, player:a8})===null);
+  }
+  // T95: suit color correction — teal suit pixels rotate to the reference navy; tie/skin untouched
+  {
+    const buf=new Uint8ClampedArray([
+      2,35,51,255,   // suit (teal, hue ~197)
+      10,60,80,255,  // suit lit (teal)
+      150,90,20,255, // tie (orange)
+      220,180,150,255, // skin
+      30,30,34,255   // hair (near-neutral)
+    ]);
+    const d=correctSuitPixels(buf);
+    const hSuit=rgbToHsv(buf[0],buf[1],buf[2])[0];
+    const hTie=rgbToHsv(buf[8],buf[9],buf[10])[0];
+    ok('T95 suit hue corrected to navy; other colors untouched',
+      d>5 && hSuit>=208 && hSuit<=222 && hTie>=20 && hTie<=45 && buf[12]===220 && buf[16]===30,
+      'delta='+d.toFixed(1)+' suitHue='+hSuit.toFixed(0)+' tieHue='+hTie.toFixed(0));
+  }
+  // T96: corpse grounding — sparse tails below the body mass do not count as the ground line
+  {
+    const rows=new Array(100).fill(0);
+    for(let y=60;y<=79;y++) rows[y]=400;      // body mass band
+    for(let y=80;y<100;y++) rows[y]=40;       // sparse tail (10% of max)
+    const rows2=new Array(100).fill(0);
+    for(let y=70;y<=98;y++) rows2[y]=400;     // body reaching near the bottom
+    ok('T96 groundFrac: tail ignored, grounded body stays',
+      Math.abs(groundFracFromRows(rows)-0.20)<0.011 && groundFracFromRows(rows2)<=0.02,
+      'frac='+groundFracFromRows(rows).toFixed(3)+'/'+groundFracFromRows(rows2).toFixed(3));
   }
   return {pass, fail, log};
 }
 const __host = (typeof window!=='undefined') ? window : globalThis;
 __host.__RL = { createState, stepWorld, stepPlayer, playerShoot, playerCovered, gateStatus,
   serialize, applySave, runTests, applyPadInput, ENEMY_DEFS, LADDERS, DASH_ITEM, WALL_ITEM, LISTENING_POST,
-  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted };
+  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, rgbToHsv, groundFracFromRows };
 if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
