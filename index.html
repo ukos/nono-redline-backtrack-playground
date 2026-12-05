@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.10.2)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.11.0)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -152,7 +152,7 @@
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.10.2</div>
+    <div id="version">prototype v0.11.0</div>
   </div>
 
   <pre id="testout"></pre>
@@ -167,15 +167,15 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.10.2
+   REDLINE AGENT — Backtrack Protocol  prototype v0.11.0
    Single-file Metroidvania slice: Areas 1–2 "都会・夜／ジャングル"
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
    ===================================================================== */
 
 /* ---------------- World data ---------------- */
-const WORLD_W = 23800, WORLD_H = 2980, WORLD_MIN_X = -2640;
-const ROOM_W = 480, ROOM_H = 270, ROOM_COLS = 56, ROOM_ROWS = 12, MAP_OFF_X = 2640;
+const WORLD_W = 45200, WORLD_H = 2980, WORLD_MIN_X = -2640;
+const ROOM_W = 480, ROOM_H = 270, ROOM_COLS = 100, ROOM_ROWS = 12, MAP_OFF_X = 2640;
 const SAVE_KEY = 'redline-backtrack-save-v1';
 
 // Solid slabs: roofs, grounds, walls. {x,y,w,h}
@@ -216,7 +216,7 @@ const SOLIDS = [
   {x:3350, y:420, w:700, h:26},           // B4 (sniper perch)
   {x:4400, y:460, w:500, h:26},           // B5
   // world edge walls
-  {x:-2680, y:0, w:40, h:2980}, {x:5280, y:0, w:40, h:1080}, {x:23800, y:0, w:40, h:2980},
+  {x:-2680, y:0, w:40, h:2980}, {x:5280, y:0, w:40, h:1080}, {x:45200, y:0, w:40, h:2980},
   // Area 5 (middle-east town, below Area 3): street, flat rooftops, market barricade
   {x:-200, y:2680, w:12100, h:80},
   {x:700, y:2320, w:700, h:26}, {x:1650, y:2320, w:600, h:26}, {x:2500, y:2260, w:600, h:26},
@@ -254,6 +254,24 @@ const SOLIDS = [
   {x:-2160, y:190, w:44, h:100, crack:'post'},
   {x:5900, y:1560, w:44, h:220, crack:'road1'},
   {x:9200, y:1560, w:44, h:220, crack:'road2'},
+  // ---- Area 6: container port (descent from the desert, dock, harbor basin) ----
+  {x:23800, y:2060, w:500, h:920}, {x:24300, y:2320, w:500, h:660},   // container steps down the cliff
+  {x:24800, y:2380, w:2800, h:600},                                   // west dock (top 2380)
+  {x:27600, y:2900, w:12200, h:80},                                   // basin floor (top 2900)
+  {x:39800, y:2380, w:5400, h:600},                                   // far shore (top 2380)
+  {x:25800, y:2260, w:300, h:120}, {x:26100, y:2140, w:300, h:240},    // dive-gear container stack (butted: two 120px step-ups)
+  {x:26800, y:1980, w:700, h:26},                                     // crane jib (sniper perch)
+  // sunken ship hold on the basin floor: entry gap at the roof's east end
+  {x:29200, y:2620, w:40, h:280}, {x:29200, y:2620, w:660, h:40}, {x:30060, y:2740, w:40, h:160},
+  // bridge pier: its foot stops above the basin floor, leaving a
+  // 300px underwater passage beneath it. The dive gate (a half-sunk
+  // container) blocks the surface route west of the pier.
+  {x:32860, y:1500, w:220, h:1100},
+  {x:31800, y:2380, w:700, h:240},
+  // ---- Area 7: the bridge (deck top y1500, three breaks) ----
+  {x:32600, y:1500, w:3400, h:60}, {x:36360, y:1500, w:3240, h:60},
+  {x:40160, y:1500, w:2400, h:60}, {x:43320, y:1500, w:1880, h:60},
+  {x:45080, y:900, w:120, h:600},                                     // clock tower exterior (sealed for now)
 ];
 // One-way platforms {x,y,w}
 const PLATFORMS = [
@@ -294,6 +312,10 @@ const LADDERS = [
   {x:660,  y:2320, w:30, h:360, exitX:724},   // Area 5 street -> entry roof (the way back up)
   {x:960,  y:1780, w:30, h:540},   // Area 3 ground -> Area 5 entry roof
   {x:11660, y:1780, w:30, h:900},   // Area 5 street -> Area 3 east ground
+  {x:24310, y:2060, w:30, h:260},   // port step2 top -> step1 top (the way back up)
+  {x:23810, y:1780, w:30, h:280},   // step1 top -> desert ground
+  {x:33680, y:1500, w:30, h:940},   // harbor water -> bridge deck (pier ladder)
+  {x:43330, y:1500, w:30, h:880},   // far shore -> deck4 (gap3 cliff ladder)
 ];
 // Cars: cover + standable solids {x,y,w,h,color}
 const CARS = [
@@ -302,6 +324,8 @@ const CARS = [
   {x:3730, y:582, w:250, h:118, c:'#546a86'}, {x:4500, y:582, w:250, h:118, c:'#77684a'},
   {x:3050, y:1662, w:250, h:118, c:'#6a5a3a'}, {x:5600, y:1662, w:250, h:118, c:'#5d5348'},
   {x:8600, y:1662, w:250, h:118, c:'#71624a'}, {x:10600, y:1662, w:250, h:118, c:'#5a5148'},
+  {x:34000, y:1382, w:250, h:118, c:'#5a6f8f'}, {x:38500, y:1382, w:250, h:118, c:'#7a4a4a'},
+  {x:41500, y:1382, w:250, h:118, c:'#4f6152'}, {x:43600, y:1382, w:250, h:118, c:'#77684a'},
 ];
 // Cover props on roofs (AC units) — block shots geometrically
 const PROPS = [
@@ -345,12 +369,19 @@ const SAFEHOUSES = [ SAFEHOUSE,
   {x:6600, y:1724, w:170, h:56},   // Area 3, west of the heavy arena
   {x:14500, y:1724, w:170, h:56},   // Area 4, west of the watchtower
   {x:8000, y:2264, w:170, h:56},   // Area 5, far roofs across the chasm
+  {x:25200, y:2324, w:170, h:56},   // Area 6, port dock
+  {x:44400, y:2324, w:170, h:56},   // far shore, under the bridge's east end
 ];
 const EXTRACTION = {x:4980, y:644, w:240, h:56};
 const DASH_ITEM = {x:1900, y:342, w:28, h:28};   // on B3 roof (top=400), west of the AC prop
 const WALL_ITEM = {x:-1524, y:952, w:28, h:28};   // gear cave floor (top=1010), under the shaft
 const DJUMP_ITEM = {x:15076, y:1272, w:28, h:28};   // watchtower top slab (top=1330)
 const WIRE_ITEM = {x:6900, y:2262, w:28, h:28};   // wire terrace (top=2320), Area 5
+const DIVE_ITEM = {x:26236, y:2082, w:28, h:28};   // container stack top (2140), Area 6
+const AIRDASH_ITEM = {x:38000, y:1442, w:28, h:28};   // bridge deck2 (top=1500), Area 7
+const TOWER_GATE = {x:44680, y:1444, w:200, h:56};   // clock tower door, bridge deck4
+// Harbor water (Area 6): surface y2440, basin floor top y2900.
+const WATER = [ {x:27600, y:2440, w:12200, h:460} ];
 const ANCHORS = [ {x:7500, y:2060}, {x:9350, y:2160}, {x:10800, y:2380} ];   // wire anchor rings (Area 5)
 const LISTENING_POST = {x:-2540, y:234, w:340, h:56};   // on the canopy (top=290), Area 2 goal
 
@@ -385,6 +416,13 @@ const ENEMY_DEFS = [
   {id:'h1', type:'heavy',  x:7800, minX:7450, maxX:8150, floorY:1780, hp:3},
   {id:'a10', type:'agent', x:10200, minX:10000, maxX:10500, floorY:1780},
   {id:'a11', type:'agent', x:11200, minX:10950, maxX:11550, floorY:1780},
+  {id:'a17', type:'agent', x:25400, minX:25000, maxX:27400, floorY:2380},
+  {id:'r5', type:'runner', x:26600, minX:25600, maxX:27400, floorY:2380},
+  {id:'s7', type:'sniper', x:27150, floorY:1980, zone:{x0:25000, x1:27600, levelY:2380}},
+  {id:'a18', type:'agent', x:34500, minX:33800, maxX:35800, floorY:1500},
+  {id:'L4', type:'launcher', x:39000, minX:38600, maxX:39500, floorY:1500, hp:2},
+  {id:'s8', type:'sniper', x:41800, floorY:1500, zone:{x0:42400, x1:44900, levelY:1500}},
+  {id:'h2', type:'heavy',  x:44200, minX:43800, maxX:44700, floorY:1500, hp:3},
 ];
 const GATES = [
   {id:'dash',    name:'⚡ ダッシュゲート（長い溝）', col:10, row:2, need:'DASH'},
@@ -394,6 +432,8 @@ const GATES = [
   {id:'road1',   name:'🧱 ヒビ壁（紛争地帯・直進路）', col:17, row:6, need:'破砕弾'},
   {id:'djump',   name:'⬆ 大段差（砂漠）', col:45, row:5, need:'二段ジャンプ'},
   {id:'wire',    name:'🪝 アンカーの谷（中東）', col:15, row:8, need:'ワイヤー'},
+  {id:'dive',    name:'🤿 橋脚下の通路（コンテナ港）', col:72, row:9, need:'潜行装備'},
+  {id:'airdash', name:'💨 橋の断裂（橋の上）', col:94, row:5, need:'エアダッシュ'},
 ];
 const PICKUPS = [
   {id:'hp1', x:4660, y:418, taken:false},   // B5 roof
@@ -402,10 +442,14 @@ const PICKUPS = [
   {id:'cache2', x:-1980, y:248, taken:false},               // canopy extension (breaker revisit)
   {id:'hp3', x:23200, y:1388, taken:false},                  // desert plateau, far east
   {id:'hp4', x:9350, y:2398, taken:false},                   // minaret ledge (Area 5)
+  {id:'hp5', x:29600, y:2858, taken:false},                   // sunken hold (Area 6)
+  {id:'hpup2', x:29900, y:2858, taken:false, kind:'maxhp'},   // sunken hold, deep end
+  {id:'hp6', x:44900, y:2338, taken:false},                   // far shore (Area 7 below)
 ];
 
 /* ---------------- Physics constants ---------------- */
 const GRAV=1600, RUN=272, JUMP=580, DASH_SPEED=780, DASH_TIME=0.16, DASH_CD=0.55;
+const AIR_DASH_SPEED=920, AIR_DASH_TIME=0.30;   // ability 7: one extra airborne burst
 // Game-feel assists (Metroid-style §10): coyote time / jump buffer / dash buffer.
 const COYOTE_T=0.10, JUMPBUF_T=0.12, DASHBUF_T=0.12;
 const P_W=26, P_H=56, P_H_CROUCH=36, P_H_PRONE=20;
@@ -423,8 +467,8 @@ function createState(){
              knifeT:0, knifeKind:null, pullTarget:null, thrustHit:false,
              coyote:0, jumpBuf:0, dashBuf:0, jumpCut:false, wallDir:0, wallT:9, wallSliding:false, wallLockT:0,
              prone:false, aimLock:false, aimAng:0, downT:0 },
-    dash:false, wallkick:false, breach:false, djump:false, wire:false,
-    cleared:false, cleared2:false, cleared3:false, cleared4:false, cleared5:false, kills:0, squallT:0, squall:false,
+    dash:false, wallkick:false, breach:false, djump:false, wire:false, dive:false, airdash:false,
+    cleared:false, cleared2:false, cleared3:false, cleared4:false, cleared5:false, cleared6:false, cleared7:false, kills:0, squallT:0, squall:false,
     enemies: ENEMY_DEFS.map(d=>({ ...d, hp:(d.hp||1), alive:true, dir:-1, aimT:0, fireT:0, warnT:0, walkT:0,
                                   moving:true, dead:false, deathT:0, deathPattern:null })),
     bullets:[], tracers:[], booms:[], breachItem:null, spawn:null,
@@ -434,8 +478,8 @@ function createState(){
   };
 }
 function serialize(s){
-  return { dash:s.dash, wallkick:s.wallkick, breach:s.breach, djump:s.djump, wire:s.wire,
-    cleared:s.cleared, cleared2:s.cleared2, cleared3:s.cleared3, cleared4:s.cleared4, cleared5:s.cleared5, kills:s.kills,
+  return { dash:s.dash, wallkick:s.wallkick, breach:s.breach, djump:s.djump, wire:s.wire, dive:s.dive, airdash:s.airdash,
+    cleared:s.cleared, cleared2:s.cleared2, cleared3:s.cleared3, cleared4:s.cleared4, cleared5:s.cleared5, cleared6:s.cleared6, cleared7:s.cleared7, kills:s.kills,
     deadSnipers: s.enemies.filter(e=>e.type==='sniper'&&!e.alive).map(e=>e.id),
     deadHeavies: s.enemies.filter(e=>e.type==='heavy'&&!e.alive).map(e=>e.id),
     cracksBroken: brokenCrackIds(), carsDestroyed: destroyedCarIdxs(),
@@ -445,8 +489,8 @@ function serialize(s){
 }
 function applySave(s, d){
   if(!d) return s;
-  s.dash = !!d.dash; s.wallkick = !!d.wallkick; s.breach = !!d.breach; s.djump = !!d.djump; s.wire = !!d.wire;
-  s.cleared = !!d.cleared; s.cleared2 = !!d.cleared2; s.cleared3 = !!d.cleared3; s.cleared4 = !!d.cleared4; s.cleared5 = !!d.cleared5; s.kills = d.kills||0;
+  s.dash = !!d.dash; s.wallkick = !!d.wallkick; s.breach = !!d.breach; s.djump = !!d.djump; s.wire = !!d.wire; s.dive = !!d.dive; s.airdash = !!d.airdash;
+  s.cleared = !!d.cleared; s.cleared2 = !!d.cleared2; s.cleared3 = !!d.cleared3; s.cleared4 = !!d.cleared4; s.cleared5 = !!d.cleared5; s.cleared6 = !!d.cleared6; s.cleared7 = !!d.cleared7; s.kills = d.kills||0;
   s.spawn = d.spawn||null;
   (d.deadHeavies||[]).forEach(id=>{ const e=s.enemies.find(e=>e.id===id); if(e) e.alive=false; });
   applyCracks(d.cracksBroken); applyCars(d.carsDestroyed);
@@ -462,6 +506,8 @@ function gateStatus(s, id){
   if(id==='road1')   return s.breach ? 'open' : 'locked';
   if(id==='djump')   return s.djump ? 'open' : 'locked';
   if(id==='wire')    return s.wire ? 'open' : 'locked';
+  if(id==='dive')    return s.dive ? 'open' : 'locked';
+  if(id==='airdash') return s.airdash ? 'open' : 'locked';
   if(id==='shaft')   return s.wallkick ? 'open' : 'locked';
   return 'locked';
 }
@@ -511,6 +557,13 @@ function stepPlayer(s, inp, dt){
   p.invulnT=Math.max(0,p.invulnT-dt); p.dropT=Math.max(0,p.dropT-dt);
   p.muzzleT=Math.max(0,p.muzzleT-dt);
   p.knifeT=Math.max(0,(p.knifeT||0)-dt); if(p.knifeT<=0 && !p.pullTarget) p.knifeKind=null;
+  p.airDashT=Math.max(0,(p.airDashT||0)-dt); p.swimT=(p.swimT||0)+dt;
+  // water membership is computed once, up front: the climb block (the
+  // pier ladder rises out of the harbor), the attack lock and the draw
+  // pass all read it.
+  { const ccx=p.x+P_W/2, ccy=p.y+pH(p)/2;
+    p.waterRect = WATER.find(w=> ccx>w.x && ccx<w.x+w.w && ccy>w.y && ccy<w.y+w.h) || null;
+    p.inWater = !!p.waterRect; }
   // Wall-contact bookkeeping (ability 2): wallT counts up from the last
   // airborne wall contact (recorded during X integration below); grounded
   // steps clear the contact, and wallLockT is the wall-jump momentum window.
@@ -524,7 +577,7 @@ function stepPlayer(s, inp, dt){
   // below is its only consumer and still gates on the live conditions.
   if(inp.jumpPressed) p.jumpBuf=JUMPBUF_T; else p.jumpBuf=Math.max(0,p.jumpBuf-dt);
   if(inp.dashPressed) p.dashBuf=DASHBUF_T; else p.dashBuf=Math.max(0,p.dashBuf-dt);
-  if(p.onGround){ p.coyote=COYOTE_T; p.jumpCut=false; p.airJumped=false; }
+  if(p.onGround){ p.coyote=COYOTE_T; p.jumpCut=false; p.airJumped=false; p.airDashed=false; }
   else p.coyote=Math.max(0,p.coyote-dt);
   const feetBefore = p.y + pH(p);
 
@@ -640,6 +693,43 @@ function stepPlayer(s, inp, dt){
     }
   }
 
+  // water (Area 6): swimming replaces the ground/air movement model.
+  // She drifts with the stick in both axes; without the dive gear she
+  // cannot submerge past the surface layer. A jump press is a swim-up
+  // burst, which is also how she hauls out onto a low dock edge.
+  if(p.inWater && !p.climb && !p.wireState){
+    const wtr=p.waterRect;
+    if(!p.wasInWater && p.vy>240) p.vy=240;   // entry: kill the plunge speed
+    p.wasInWater=true;
+    if(inp.left) p.face=-1; else if(inp.right) p.face=1;
+    const txw=(inp.right?165:0)-(inp.left?165:0);
+    let tyw=-25;                               // gentle buoyancy
+    if(inp.up || inp.jumpHeld) tyw=-165;
+    if(inp.down) tyw=185;
+    if(p.jumpBuf>0){ p.jumpBuf=0; tyw=-360; }   // swim-up burst / climb-out hop
+    const apw=1000*dt;
+    p.vx += Math.sign(txw-p.vx)*Math.min(Math.abs(txw-p.vx), apw);
+    p.vy += Math.sign(tyw-p.vy)*Math.min(Math.abs(tyw-p.vy), apw);
+    if(!s.dive){ const maxTop=wtr.y+16; if(p.y>maxTop){ p.y=maxTop; if(p.vy>0) p.vy=0; } }
+    p.x += p.vx*dt;
+    let rw=playerRect(p);
+    for(const sol of ALL_SOLIDS){ if(rectsOverlap(rw,sol)){ if(p.vx>0) p.x=sol.x-P_W; else if(p.vx<0) p.x=sol.x+sol.w; p.vx=0; rw=playerRect(p); } }
+    p.x=Math.max(WORLD_MIN_X+10, Math.min(WORLD_W-P_W, p.x));
+    const prevFeetW=p.y+pH(p), prevTopW=p.y;
+    p.y += p.vy*dt;
+    p.onGround=false;
+    rw=playerRect(p);
+    for(const sol of ALL_SOLIDS){ if(rectsOverlap(rw,sol)){
+      if(p.vy>0 && prevFeetW<=sol.y+1){ p.y=sol.y-rw.h; p.vy=0; p.onGround=true; }
+      else if(p.vy<0 && prevTopW>=sol.y+sol.h-1){ p.y=sol.y+sol.h; p.vy=0; }
+      else if(p.vy>0){ p.y=sol.y-rw.h; p.vy=0; p.onGround=true; }
+      rw=playerRect(p); } }
+    p.walkT += dt*Math.hypot(p.vx,p.vy)*0.045;
+    p.airDashed=false;
+    return;
+  }
+  p.wasInWater=false;
+
   // horizontal movement
   // Squall (Area 2 weather): while the squall phase of the 30s cycle is
   // active and the player is in the jungle, ground run speed is x0.75.
@@ -657,6 +747,8 @@ function stepPlayer(s, inp, dt){
   const accel = p.onGround?2600:2000;
   if(p.wallLockT>0){
     if(p.dashT>0) p.dashT-=dt; // wall-jump momentum window: input can't override vx
+  } else if(p.airDashT>0){
+    p.vx=p.dashDir*AIR_DASH_SPEED;
   } else if(p.dashT>0){
     p.dashT-=dt; p.vx=p.dashDir*DASH_SPEED;
   } else if(Math.abs(p.vx)>runSpd && (target===0 || Math.sign(target)===Math.sign(p.vx))){
@@ -671,16 +763,29 @@ function stepPlayer(s, inp, dt){
   } else {
     const f=200*dt; p.vx = Math.abs(p.vx)<=f?0:p.vx-Math.sign(p.vx)*f; // gentle air decay, no input
   }
-  if(p.dashBuf>0 && s.dash && p.dashCd<=0 && p.dashT<=0 && !p.prone){
+  // the base dash is a GROUND dash (grounded or in coyote time): the
+  // airborne burst is the air dash's job (ability 7). Before v0.11.0 the
+  // base dash re-fired mid-air on cooldown, which made every wide gap
+  // crossable by dash-hopping and the air dash meaningless.
+  if(p.dashBuf>0 && s.dash && p.dashCd<=0 && p.dashT<=0 && !p.prone && (p.onGround || p.coyote>0)){
     p.dashBuf=0;
     p.dashT=DASH_TIME; p.dashCd=DASH_CD;
     p.dashDir = inp.left?-1 : inp.right?1 : p.face; p.face=p.dashDir;
     p.vx=p.dashDir*DASH_SPEED;
   }
+  // air dash (ability 7): one extra airborne burst per airborne stretch,
+  // re-armed by landing or a wall kick (with the double jump). It spends
+  // the same dash buffer, after the ground dash has had its chance.
+  if(p.dashBuf>0 && s.airdash && !p.onGround && p.dashT<=0 && p.airDashT<=0 && !p.airDashed && !p.prone && !p.climb && !p.wireState){
+    p.dashBuf=0;
+    p.airDashT=AIR_DASH_TIME; p.airDashed=true;
+    p.dashDir = inp.left?-1 : inp.right?1 : p.face; p.face=p.dashDir;
+    p.vx=p.dashDir*AIR_DASH_SPEED; p.vy=0;
+  }
   // gravity (air-dash hover: no gravity during dash; upward velocity is kept, falling is halted)
   // Variable gravity (Metroid-style jump arc): light at the apex so
   // the top of the arc floats, heavier on the way down for a snappy fall.
-  if(p.dashT>0 && !p.onGround){ if(p.vy>0) p.vy=0; }
+  if((p.dashT>0 || p.airDashT>0) && !p.onGround){ if(p.vy>0) p.vy=0; }
   else {
     const av=Math.abs(p.vy);
     const gs = av<=110 ? 0.50 : (p.vy<0 ? 0.82 : 1.38);
@@ -697,7 +802,7 @@ function stepPlayer(s, inp, dt){
   // fixed (exempt from the jump cut) so repeated kicks can gain height.
   if(s.wallkick && p.jumpBuf>0 && !p.onGround && p.wallDir!==0 && (p.wallSliding || p.wallT<0.10)){
     p.vy=-JUMP*0.92; p.vx=-p.wallDir*RUN*1.15; p.face=-p.wallDir;
-    p.wallLockT=0.12; p.jumpBuf=0; p.jumpCut=true; p.wallSliding=false; p.coyote=0; p.airJumped=false;
+    p.wallLockT=0.12; p.jumpBuf=0; p.jumpCut=true; p.wallSliding=false; p.coyote=0; p.airJumped=false; p.airDashed=false;
   }
   if(p.jumpBuf>0 && (p.onGround || p.coyote>0)){
     if(inp.down && onOneWay){ p.dropT=0.25; p.onGround=false; p.y+=2; p.jumpBuf=0; }
@@ -857,6 +962,7 @@ function knifeBox(p){ const fx=p.face>0? p.x+P_W : p.x-58; return {x:fx, y:p.y-6
 function playerAttack(s){
   const p=s.player;
   if(p.shootCd>0 || p.climb) return null;
+  if(p.inWater && (Math.abs(p.vx)>40 || Math.abs(p.vy)>40)) return null;   // swimming: movement only; stop to shoot
   if(p.dashT>0){ p.knifeKind='thrust'; p.knifeT=0.18; p.thrustHit=false; p.shootCd=0.22; return null; }
   const kb=knifeBox(p);
   let hitAny=null;
@@ -1146,6 +1252,12 @@ function stepWorld(s, inp, dt){
   if(!s.wire && rectsOverlap(playerRect(p), WIRE_ITEM)){ s.wire=true; s.justGotWire=true; s.cleared5=true; s.justCleared5=true; s.dirty=true; }
   // boost boots on the watchtower: double jump + AREA 4 CLEAR
   if(!s.djump && rectsOverlap(playerRect(p), DJUMP_ITEM)){ s.djump=true; s.justGotDjump=true; s.cleared4=true; s.justCleared4=true; s.dirty=true; }
+  // dive gear on the container stack: diving + AREA 6 CLEAR
+  if(!s.dive && rectsOverlap(playerRect(p), DIVE_ITEM)){ s.dive=true; s.justGotDive=true; s.cleared6=true; s.justCleared6=true; s.dirty=true; }
+  // dash booster on the bridge: air dash
+  if(!s.airdash && rectsOverlap(playerRect(p), AIRDASH_ITEM)){ s.airdash=true; s.justGotAirdash=true; s.dirty=true; }
+  // clock tower door at the bridge's east end: AREA 7 CLEAR
+  if(!s.cleared7 && rectsOverlap(playerRect(p), TOWER_GATE)){ s.cleared7=true; s.justCleared7=true; s.dirty=true; }
   // crumbling platforms: stood on -> shake -> fall -> return
   for(const c of s.crumbles){
     if(c.phase==='idle' && p.onGround && Math.abs((p.y+pH(p))-c.y)<2 && p.x+P_W>c.x && p.x<c.x+c.w){ c.phase='shaking'; c.t=0; }
@@ -1174,6 +1286,10 @@ function stepWorld(s, inp, dt){
   if(s.breach){ s.gatesSeen.breaker=true; s.gatesSeen.road1=true; }
   if(s.djump) s.gatesSeen.djump=true;
   if(s.wire) s.gatesSeen.wire=true;
+  if(p.x>27000 && p.y>2000) s.gatesSeen.dive=true;
+  if(p.x>39000 && p.y<1700) s.gatesSeen.airdash=true;
+  if(s.dive) s.gatesSeen.dive=true;
+  if(s.airdash) s.gatesSeen.airdash=true;
   if(p.x>-1800 && p.x<-1200 && p.y>540) s.gatesSeen.shaft=true;
   if(s.dash) s.gatesSeen.dash=true;
   if(s.wallkick) s.gatesSeen.shaft=true;
@@ -1182,7 +1298,7 @@ function stepWorld(s, inp, dt){
   const house = SAFEHOUSES.find(h=>rectsOverlap(playerRect(p), h));
   s.inSafeHouse = !!house;
   if(house){ s.spawn={x:house.x+40, y:house.y}; if(p.hp<p.maxHp || s.dirty){ p.hp=p.maxHp; s.justSaved=true; } }
-  if(s.dash || s.wallkick || s.breach || s.djump || s.wire || (s1&&!s1.alive) || s.cleared || s.cleared2) s.dirty=true;
+  if(s.dash || s.wallkick || s.breach || s.djump || s.wire || s.dive || s.airdash || (s1&&!s1.alive) || s.cleared || s.cleared2) s.dirty=true;
   // extraction
   if(!s.cleared && rectsOverlap(playerRect(p), EXTRACTION)){ s.cleared=true; s.justCleared=true; s.dirty=true; }
   // listening post (Area 2 clear)
@@ -1293,7 +1409,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=280';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=290';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -1344,6 +1460,16 @@ loadArt('rei-knife-wind','assets/rei-knife-wind.png');
 loadArt('rei-knife-slash','assets/rei-knife-slash.png');
 loadArt('rei-knife-pull','assets/rei-knife-pull.png');
 loadArt('rei-knife-thrust','assets/rei-knife-thrust.png');
+// Swim set (Area 6): the crawl cycle has the rifle slung on her back;
+// the aim stance keeps it in hand. Air dash set (Area 7).
+loadArt('rei-swim2-a','assets/rei-swim2-a.png');
+loadArt('rei-swim2-b','assets/rei-swim2-b.png');
+loadArt('rei-swim-aim-a','assets/rei-swim-aim-a.png');
+loadArt('rei-swim-aim-b','assets/rei-swim-aim-b.png');
+loadArt('rei-airdash-tuck','assets/rei-airdash-tuck.png');
+loadArt('rei-airdash-lunge','assets/rei-airdash-lunge.png');
+loadArt('port-bg','assets/port-bg.jpg');
+loadArt('bridge-bg','assets/bridge-bg.jpg');
 loadArt('rei-climb-0','assets/rei-climb-0.png');
 loadArt('rei-climb-1','assets/rei-climb-1.png');
 loadArt('agent-ready','assets/agent-ready.png');
@@ -1442,6 +1568,44 @@ function drawRei(p){
     // walk > standing. Climb/air/crouch use dedicated pose art
     // (measured meta); each falls back to the standing pose (crouch then
     // keeps its 0.78 squash) when its art failed to load.
+    if(p.inWater && IMG['rei-swim2-a'].ok && IMG['rei-swim2-b'].ok && IMG['rei-swim-aim-a'].ok){
+      // swimming (Area 6): moving = the back-slung crawl cycle, drawn
+      // centered on the box at the shared body-axis anchor; nearly still
+      // = the treading aim stance (feet-anchored pair, heights differ
+      // slightly so she bobs). Scale k = 104.9/672 matches the aim set's
+      // standing figure to the ground set.
+      const movingS = Math.abs(p.vx)>40 || Math.abs(p.vy)>40;
+      ctx.save(); ctx.translate(cx, p.y+pH(p)/2); ctx.scale(p.face,1);
+      if(p.invulnT>0 && Math.floor(p.invulnT*14)%2===0) ctx.globalAlpha=0.35;
+      if(movingS){
+        const recS = IMG['rei-swim2-'+(Math.floor(p.swimT*2.2)%2? 'b':'a')];
+        const kS=104.9/672, WS=recS.img.naturalWidth*kS, HS=recS.img.naturalHeight*kS;
+        ctx.drawImage(recS.img, -0.51*WS, -0.60*HS, WS, HS);
+      } else {
+        const aimB = Math.floor(p.swimT*0.8)%2===1 && IMG['rei-swim-aim-b'].ok;
+        const recS = aimB? IMG['rei-swim-aim-b'] : IMG['rei-swim-aim-a'];
+        const HS = aimB? 100.5 : 104.3, WS=HS*recS.img.naturalWidth/recS.img.naturalHeight;
+        ctx.drawImage(recS.img, -0.30*WS, pH(p)/2-HS, WS, HS);
+      }
+      ctx.restore();
+      return;
+    }
+    if(p.airDashT>0 && IMG['rei-airdash-lunge'].ok){
+      // air dash (Area 7): tuck at the burst's start, then the stretched
+      // lunge; each drawn centered on the box at its centroid anchor.
+      const tuckA = p.airDashT>0.20 && IMG['rei-airdash-tuck'].ok;
+      const recA = tuckA? IMG['rei-airdash-tuck'] : IMG['rei-airdash-lunge'];
+      const axA = tuckA? 0.345 : 0.511, ayA = tuckA? 0.496 : 0.450;
+      const kA=104.9/672, WA=recA.img.naturalWidth*kA, HA=recA.img.naturalHeight*kA;
+      ctx.save(); ctx.translate(cx, p.y+pH(p)/2); ctx.scale(p.face,1);
+      if(p.invulnT>0 && Math.floor(p.invulnT*14)%2===0) ctx.globalAlpha=0.35;
+      ctx.drawImage(recA.img, -axA*WA, -ayA*HA, WA, HA);
+      ctx.restore();
+      ctx.strokeStyle='rgba(125,240,200,0.5)'; ctx.lineWidth=2;
+      for(let i=0;i<3;i++){ const yy=p.y+12+i*13; ctx.beginPath();
+        ctx.moveTo(p.x - p.face*(10+i*7), yy); ctx.lineTo(p.x - p.face*(44+i*9), yy); ctx.stroke(); }
+      return;
+    }
     let H=104.9;
     let rec=IMG.rei, anchor=0.435, anim=false, noFlip=false, proneWarpA=0;
     const aidx=Math.floor(p.walkT*0.75)%8;      // run set: 8 frames
@@ -1687,13 +1851,13 @@ function drawWorld(s, dt){
       ctx.restore();
     };
     if(pcy>2050){
-      drawSpan(IMG['mideast-bg'], 0.3, 0, VW);
+      drawSpan(IMG[(camX+VW/2>=19000)? 'port-bg' : 'mideast-bg'], 0.3, 0, VW);
       ctx.save(); ctx.scale(SCALE,SCALE);
       ctx.fillStyle='rgba(20,10,2,0.22)'; ctx.fillRect(0,0,VW,VH);
       ctx.restore();
     } else if(pcy>1150){
-      // lower bands: war zone west, desert east of x=11900
-      drawSpan(IMG[(camX+VW/2>=11900)? 'desert-bg' : 'warzone-bg'], 0.3, 0, VW);
+      // lower bands: war zone west, desert east of x=11900, the bridge far east
+      drawSpan(IMG[(camX+VW/2>=30000)? 'bridge-bg' : (camX+VW/2>=11900)? 'desert-bg' : 'warzone-bg'], 0.3, 0, VW);
       ctx.save(); ctx.scale(SCALE,SCALE);
       ctx.fillStyle='rgba(24,14,4,0.30)'; ctx.fillRect(0,0,VW,VH);
       ctx.restore();
@@ -1911,6 +2075,33 @@ function drawWorld(s, dt){
     ctx.restore();
     ctx.fillStyle='#ffe9b0'; ctx.font='bold 11px sans-serif'; ctx.textAlign='center';
     ctx.fillText('ワイヤーランチャー', WIRE_ITEM.x+14, WIRE_ITEM.y-16); ctx.textAlign='left';
+  }
+  // dive gear (container stack), mirroring the other ability items
+  if(!s.dive){
+    const bobD=Math.sin(s.t*3+4)*4;
+    ctx.fillStyle='#1d2a44'; ctx.fillRect(DIVE_ITEM.x-8, DIVE_ITEM.y+50, 44, 8);
+    ctx.save(); ctx.translate(DIVE_ITEM.x+14, DIVE_ITEM.y+12+bobD);
+    ctx.shadowColor='#ffd76a'; ctx.shadowBlur=16;
+    ctx.strokeStyle='#ffd76a'; ctx.lineWidth=3; ctx.lineJoin='round';
+    ctx.beginPath(); ctx.moveTo(-6,-14); ctx.lineTo(6,-14); ctx.lineTo(6,8); ctx.lineTo(-6,8); ctx.closePath(); ctx.stroke();   // air tank
+    ctx.beginPath(); ctx.moveTo(6,-6); ctx.lineTo(13,-6); ctx.lineTo(13,2); ctx.stroke();                                     // regulator hose
+    ctx.beginPath(); ctx.moveTo(-12,12); ctx.lineTo(-4,12); ctx.moveTo(4,12); ctx.lineTo(12,12); ctx.stroke();                 // fins
+    ctx.restore();
+    ctx.fillStyle='#ffe9b0'; ctx.font='bold 11px sans-serif'; ctx.textAlign='center';
+    ctx.fillText('潜行装備', DIVE_ITEM.x+14, DIVE_ITEM.y-16); ctx.textAlign='left';
+  }
+  // dash booster (bridge deck2), mirroring the other ability items
+  if(!s.airdash){
+    const bobA=Math.sin(s.t*3+5)*4;
+    ctx.fillStyle='#1d2a44'; ctx.fillRect(AIRDASH_ITEM.x-8, AIRDASH_ITEM.y+50, 44, 8);
+    ctx.save(); ctx.translate(AIRDASH_ITEM.x+14, AIRDASH_ITEM.y+12+bobA);
+    ctx.shadowColor='#ffd76a'; ctx.shadowBlur=16;
+    ctx.strokeStyle='#ffd76a'; ctx.lineWidth=3; ctx.lineJoin='round';
+    ctx.beginPath(); ctx.moveTo(-14,-4); ctx.lineTo(4,-4); ctx.lineTo(4,-11); ctx.moveTo(4,-4); ctx.lineTo(4,3); ctx.stroke();  // arrow
+    ctx.beginPath(); ctx.moveTo(-12,5); ctx.lineTo(0,5); ctx.moveTo(-8,11); ctx.lineTo(2,11); ctx.stroke();                     // speed lines
+    ctx.restore();
+    ctx.fillStyle='#ffe9b0'; ctx.font='bold 11px sans-serif'; ctx.textAlign='center';
+    ctx.fillText('ダッシュブースター', AIRDASH_ITEM.x+14, AIRDASH_ITEM.y-16); ctx.textAlign='left';
   }
   // solids (grounds/walls)
   for(const r of SOLIDS){
@@ -2149,6 +2340,11 @@ function drawWorld(s, dt){
   ctx.restore(); // world space end
 
   drawRain(dt);
+  // harbor water (Area 6): translucent body + a bright surface line
+  for(const w of WATER){
+    ctx.fillStyle='rgba(14,48,92,0.55)'; ctx.fillRect(w.x, w.y, w.w, w.h);
+    ctx.fillStyle='rgba(140,200,255,0.40)'; ctx.fillRect(w.x, w.y, w.w, 3);
+  }
   if(s.squall && (p.x+P_W/2)<-80) drawSquall(dt);
   if(pcy>1150 && pcy<=2050) drawDust(dt);
   // vignette
@@ -2432,6 +2628,8 @@ function frame(now){
     if(S.justGotBreach){ S.justGotBreach=false; S.dirty=true; toast('💥 破砕弾 取得！ — ヒビの入った壁・シャッターを撃つと壊せる', 3400); }
     if(S.justGotDjump){ S.justGotDjump=false; S.dirty=true; toast('🥾 ブーストブーツ 取得！ — 空中でもう一度ジャンプできる', 3400); }
     if(S.justGotWire){ S.justGotWire=false; S.dirty=true; toast('🪝 ワイヤーランチャー 取得！ — 空中でジャンプを押すと近くの輪にワイヤーを掛けられる', 3400); }
+    if(S.justGotDive){ S.justGotDive=false; S.dirty=true; toast('🤿 潜行装備 取得！ — 水中でスティック上下で潜れる。泳ぎを止めれば撃てる', 3400); }
+    if(S.justGotAirdash){ S.justGotAirdash=false; S.dirty=true; toast('💨 ダッシュブースター 取得！ — 空中でもう一度ダッシュできる', 3400); }
     if(S.justHealed){ S.justHealed=false; toast('✚ 回復した', 1400); }
     if(S.justSaved){
       S.justSaved=false; storageSave(S); S.dirty=false;
@@ -2481,6 +2679,24 @@ function frame(now){
       $('clear-title').textContent='AREA 5 CLEAR — ワイヤーランチャーを入手';
       $('clear-note').textContent='金の輪にワイヤーを掛けて、市場の大空洞を渡れます。街の東端の縦坑から地上へ戻れます。';
       $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ ワイヤー取得済み';
+      $('clear-wrap').style.display='flex';
+    }
+    if(S.justCleared6){
+      S.justCleared6=false; storageSave(S);
+      clearOpen=true; syncPad();
+      const sec=Math.round(S.t);
+      $('clear-title').textContent='AREA 6 CLEAR — 潜行装備を入手';
+      $('clear-note').textContent='水没した船倉と橋脚下の通路を抜けられます。橋脚わきのハシゴを登ると「橋の上」に出ます。';
+      $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ 潜行装備取得済み';
+      $('clear-wrap').style.display='flex';
+    }
+    if(S.justCleared7){
+      S.justCleared7=false; storageSave(S);
+      clearOpen=true; syncPad();
+      const sec=Math.round(S.t);
+      $('clear-title').textContent='AREA 7 CLEAR — 時計塔の外周に到達';
+      $('clear-note').textContent='塔の扉はまだ閉ざされています。内部へは駅・地下通路（ハブ）の完成を待ってください。';
+      $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ エアダッシュ取得済み';
       $('clear-wrap').style.display='flex';
     }
     if(S.dirty && S.inSafeHouse) storageSave(S);
@@ -3335,6 +3551,96 @@ function runTests(){
     damagePlayer(s, 100);
     ok('T78 a hit breaks the reel', a14.state!=='reeled' && p.pullTarget===null, 'state='+a14.state);
   }
+  // T79: without the dive gear she cannot submerge; with it she reaches the basin floor
+  {
+    const run=(dive)=>{
+      const s=createState(); const p=s.player; s.dive=dive;
+      p.x=31000; p.y=2440; p.vy=0; p.vx=0;
+      let minFeet=1e9, maxFeet=0;
+      for(let i=0;i<150;i++){ stepWorld(s, {...baseInp(), down:true}, DT);
+        const f=p.y+P_H; if(f<minFeet)minFeet=f; if(f>maxFeet)maxFeet=f; }
+      return {maxFeet, onGround:p.onGround};
+    };
+    const noD=run(false), withD=run(true);
+    ok('T79 surface clamp without dive gear, basin floor with it',
+       noD.maxFeet<=2440+16+P_H+8 && withD.maxFeet>=2898 && withD.onGround,
+       'noDive maxFeet='+Math.round(noD.maxFeet)+' dive maxFeet='+Math.round(withD.maxFeet)+' grounded='+withD.onGround);
+  }
+  // T80: swimming into the sunken hold reaches the max-HP cache
+  {
+    const s=createState(); const p=s.player; s.dive=true;
+    p.x=29890; p.y=2440; p.vy=0; p.vx=0;
+    for(let i=0;i<110;i++) stepWorld(s, {...baseInp(), down:true}, DT);           // descend through the roof gap to the floor
+    for(let i=0;i<50;i++) stepWorld(s, {...baseInp(), left:true, down:true}, DT);  // west into the hold, staying low
+    const pk=s.pickups.find(q=>q.id==='hpup2');
+    ok('T80 the sunken hold is reachable by diving (maxhp cache taken)',
+       pk.taken && p.x+P_W/2<29860, 'taken='+pk.taken+' cx='+Math.round(p.x+P_W/2)+' feet='+Math.round(p.y+P_H));
+  }
+  // T81: attacks are locked while swimming; stopped, she can shoot
+  {
+    const s=createState(); const p=s.player; s.dive=true;
+    p.x=29000; p.y=2500; p.vy=0; p.vx=0;
+    for(let i=0;i<40;i++) stepWorld(s, {...baseInp(), right:true}, DT);
+    const movingShot=playerAttack(s);
+    const nTracersMoving=s.tracers.length;
+    for(let i=0;i<90;i++) stepWorld(s, baseInp(), DT);   // drift to a stop
+    const stillShot=playerAttack(s);
+    ok('T81 no attacks while swimming; shooting works when stopped in water',
+       movingShot===null && nTracersMoving===0 && Math.abs(p.vx)<=40 && s.tracers.length>0,
+       'movingNull='+(movingShot===null)+' tracersMoving='+nTracersMoving+' vx='+Math.round(p.vx)+' tracersStill='+s.tracers.length);
+  }
+  // T82: the air dash is gated by the booster and fires once per airborne stretch
+  {
+    const s=createState(); const p=s.player;
+    p.x=42000; p.y=1300; p.onGround=false; p.vy=0; p.face=1;
+    stepWorld(s, {...baseInp(), dashPressed:true}, DT);
+    const locked=(p.airDashT||0)===0;
+    s.airdash=true; p.dashCd=0;
+    stepWorld(s, {...baseInp(), dashPressed:true, right:true}, DT);
+    const fired=(p.airDashT||0)>0 && p.vx>800;
+    stepWorld(s, {...baseInp(), dashPressed:true, right:true}, DT);
+    stepWorld(s, {...baseInp(), dashPressed:true, right:true}, DT);
+    const spent=(p.airDashT||0)<=0.30 && p.airDashed===true;
+    ok('T82 air dash gated by the booster, one burst per airborne stretch',
+       locked && fired && spent, 'locked='+locked+' fired='+fired+' vx spent ok='+spent);
+  }
+  // T83: bridge gap3 (760px) — crossable with the air dash, not without it
+  {
+    const cross=(withAD)=>{
+      const s=createState(); const p=s.player;
+      s.dash=true; s.djump=true; s.airdash=withAD;
+      for(const e of s.enemies) e.alive=false;
+      p.x=42400; p.y=1500-P_H; p.face=1;
+      let phase=0, landedDeck=false, fellShort=false;
+      for(let i=0;i<420;i++){
+        const inp={...baseInp(), right:true, jumpHeld:true};
+        if(phase===0 && p.x>42490){ inp.jumpPressed=true; phase=1; }
+        else if(phase===1 && !p.onGround && p.vy>-60){ inp.jumpPressed=true; phase=2; }          // double jump near the apex
+        else if(phase===2 && !p.onGround && p.vy>-60){ inp.dashPressed=true; phase=3; }            // air dash at the double jump's apex
+        stepWorld(s, inp, DT);
+        if(p.onGround && Math.abs((p.y+P_H)-1500)<2 && p.x>43320){ landedDeck=true; break; }
+        if(p.y+P_H>1700){ fellShort=true; break; }
+      }
+      return {landedDeck, fellShort};
+    };
+    const noAD=cross(false), withAD=cross(true);
+    ok('T83 gap3 needs the air dash', !noAD.landedDeck && noAD.fellShort && withAD.landedDeck,
+       'noAD landed='+noAD.landedDeck+' fell='+noAD.fellShort+' withAD landed='+withAD.landedDeck+' fell='+withAD.fellShort);
+  }
+  // T84: dive / air dash items, the tower gate, and the save roundtrip
+  {
+    const s=createState(); const p=s.player;
+    p.x=DIVE_ITEM.x; p.y=DIVE_ITEM.y; stepWorld(s, baseInp(), DT);
+    const a=s.dive && s.cleared6;
+    p.x=AIRDASH_ITEM.x; p.y=AIRDASH_ITEM.y; stepWorld(s, baseInp(), DT);
+    const b=s.airdash;
+    p.x=TOWER_GATE.x+40; p.y=TOWER_GATE.y; stepWorld(s, baseInp(), DT);
+    const c=s.cleared7;
+    const s2=applySave(createState(), serialize(s));
+    ok('T84 items + tower gate + save roundtrip (dive/airdash/cleared6/7)',
+       a && b && c && s2.dive && s2.airdash && s2.cleared6 && s2.cleared7,
+       'dive='+a+' airdash='+b+' clear7='+c+' rt='+s2.dive+'/'+s2.airdash+'/'+s2.cleared6+'/'+s2.cleared7);
+  }
   return {pass, fail, log};
 }
 const __host = (typeof window!=='undefined') ? window : globalThis;
@@ -3344,7 +3650,7 @@ if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.10.2 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.11.0 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
