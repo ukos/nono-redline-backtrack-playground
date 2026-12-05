@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.11.0)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.12.0)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -125,6 +125,7 @@
       <button class="pbtn" id="btn-shoot">撃つ</button>
       <button class="pbtn" id="btn-dash" style="display:none">走る</button>
       <button class="pbtn" id="btn-lock" style="display:none">ロック</button>
+      <button class="pbtn" id="btn-train" style="display:none">電車</button>
       <button class="pbtn" id="btn-jump">跳ぶ</button>
     </div>
   </div>
@@ -149,10 +150,19 @@
     </div>
   </div>
 
+  <div class="panel-wrap" id="train-wrap">
+    <div class="panel">
+      <h2>🚃 駅 — 電車</h2>
+      <p>開通した路線だけが使えます。路線は、各エリア側の駅ドアに立つと開通します。</p>
+      <div id="train-list"></div>
+      <button class="btn" id="btn-train-close">▶ 閉じる</button>
+    </div>
+  </div>
+
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.11.0</div>
+    <div id="version">prototype v0.12.0</div>
   </div>
 
   <pre id="testout"></pre>
@@ -167,15 +177,15 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.11.0
-   Single-file Metroidvania slice: Areas 1–2 "都会・夜／ジャングル"
+   REDLINE AGENT — Backtrack Protocol  prototype v0.12.0
+   Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
    ===================================================================== */
 
 /* ---------------- World data ---------------- */
-const WORLD_W = 45200, WORLD_H = 2980, WORLD_MIN_X = -2640;
-const ROOM_W = 480, ROOM_H = 270, ROOM_COLS = 100, ROOM_ROWS = 12, MAP_OFF_X = 2640;
+const WORLD_W = 45200, WORLD_H = 3560, WORLD_MIN_X = -2640;
+const ROOM_W = 480, ROOM_H = 270, ROOM_COLS = 100, ROOM_ROWS = 14, MAP_OFF_X = 2640;
 const SAVE_KEY = 'redline-backtrack-save-v1';
 
 // Solid slabs: roofs, grounds, walls. {x,y,w,h}
@@ -190,7 +200,7 @@ const SOLIDS = [
   // gear cave: shaft walls + cave floor (the only exit is wall-kicking up the shaft)
   {x:-1590, y:700, w:30, h:310}, {x:-1460, y:700, w:30, h:310},
   {x:-1730, y:790, w:30, h:220}, {x:-1330, y:790, w:30, h:220},
-  {x:-1700, y:1010, w:370, h:70},
+  {x:-1700, y:1010, w:205, h:70}, {x:-1465, y:1010, w:135, h:70},   // gear cave floor (gap = the hub shaft hatch)
   // big-tree chimney: trunk (west) + rock (east), the 96px gap between them
   // is the chimney. The rock is split into two pieces with a walk-through
   // passage between them (y562..626; its floor is the lower base's top at
@@ -206,7 +216,7 @@ const SOLIDS = [
   // vault room (Area 1 revisit, opens with the breaker round): floor + east wall
   {x:2800, y:1010, w:460, h:70}, {x:3220, y:790, w:40, h:290},
   // subway floor + end walls (600..2400, floor top 1010, ceiling underside 800)
-  {x:560, y:1010, w:80, h:70}, {x:678, y:1010, w:1762, h:70},
+  {x:560, y:1010, w:80, h:70}, {x:678, y:1010, w:172, h:70}, {x:880, y:1010, w:1560, h:70},   // subway floor (gap at 850 = hub shaft hatch)
   {x:560, y:790, w:40, h:290},            // west wall
   {x:2400, y:790, w:40, h:110},           // east wall upper (lower part is the crack block below)
   // rooftops (slabs)
@@ -216,9 +226,9 @@ const SOLIDS = [
   {x:3350, y:420, w:700, h:26},           // B4 (sniper perch)
   {x:4400, y:460, w:500, h:26},           // B5
   // world edge walls
-  {x:-2680, y:0, w:40, h:2980}, {x:5280, y:0, w:40, h:1080}, {x:45200, y:0, w:40, h:2980},
+  {x:-2680, y:0, w:40, h:3560}, {x:5280, y:0, w:40, h:1080}, {x:45200, y:0, w:40, h:3560},
   // Area 5 (middle-east town, below Area 3): street, flat rooftops, market barricade
-  {x:-200, y:2680, w:12100, h:80},
+  {x:-200, y:2680, w:1050, h:80}, {x:880, y:2680, w:7420, h:80}, {x:8330, y:2680, w:1870, h:80}, {x:10230, y:2680, w:1670, h:80},   // Area 5 street (gaps = hub shafts)
   {x:700, y:2320, w:700, h:26}, {x:1650, y:2320, w:600, h:26}, {x:2500, y:2260, w:600, h:26},
   {x:3350, y:2320, w:700, h:26}, {x:4300, y:2260, w:600, h:26}, {x:5150, y:2320, w:800, h:26},
   {x:6200, y:2320, w:900, h:26},            // wire terrace (the item stands here)
@@ -226,22 +236,22 @@ const SOLIDS = [
   {x:7300, y:2380, w:300, h:300}, {x:7240, y:2380, w:420, h:24},   // street barricade + its awning lip
   {x:9200, y:2440, w:300, h:26},            // minaret ledge (double-jump height)
   // Area 4 (desert): ground, the great cliff + its lip, watchtower legs + top slab
-  {x:11900, y:1780, w:11900, h:80},
+  {x:11900, y:1780, w:2600, h:80}, {x:14530, y:1780, w:9270, h:80},   // desert ground (gap = hub shaft)
   {x:19000, y:1430, w:4800, h:350}, {x:18880, y:1430, w:120, h:26},
   {x:14940, y:1330, w:300, h:26},   // (tower legs are drawn, not solid: the step arcs pass between them)
   // ---- under-city fill (Area 3/4 ceiling slab, y1080..1220; gap = entry shaft) ----
-  {x:-200, y:1080, w:808, h:140}, {x:718, y:1080, w:23322, h:140},
+  {x:-200, y:1080, w:808, h:140}, {x:718, y:1080, w:132, h:140}, {x:880, y:1080, w:23160, h:140},
   // ---- under-jungle earth + under-desert earth (seal the void bands) ----
-  {x:-2680, y:1080, w:2480, h:1900}, {x:11900, y:1860, w:11940, h:1120},
+  {x:-2680, y:1080, w:1020, h:1900}, {x:-1300, y:1080, w:1100, h:1900}, {x:11900, y:1860, w:2600, h:1120}, {x:14530, y:1860, w:9310, h:1120},   // earth fills (wells left at the jungle cave and the desert shaft)
   // ---- entry shaft walls (subway -> ruined building) ----
   {x:608, y:1080, w:40, h:270}, {x:678, y:1080, w:40, h:270},
   // ---- Area 3: ruined building (entry) ----
-  {x:560, y:1420, w:358, h:60}, {x:948, y:1420, w:372, h:60},   // mid floor (gap = descent ladder)
+  {x:560, y:1420, w:290, h:60}, {x:880, y:1420, w:38, h:60}, {x:948, y:1420, w:372, h:60},   // mid floor (gaps = descent ladder + hub shaft)
   {x:520, y:1220, w:40, h:560},            // west wall (full height)
   {x:1280, y:1220, w:40, h:200},           // east wall upper (mid level)
   {x:1280, y:1420, w:40, h:280},           // east wall lower (doorway gap y1700..1780)
   // ---- Area 3 ground (top y1780) ----
-  {x:-200, y:1780, w:1150, h:80}, {x:1010, y:1780, w:10640, h:80}, {x:11710, y:1780, w:190, h:80},   // Area 3 ground (gaps = Area 5 shafts)
+  {x:-200, y:1780, w:1050, h:80}, {x:880, y:1780, w:70, h:80}, {x:1010, y:1780, w:9190, h:80}, {x:10230, y:1780, w:1420, h:80}, {x:11710, y:1780, w:190, h:80},   // Area 3 ground (gaps = Area 5 shafts + hub shafts)
   // ---- Area 3 ruined rooftops (the pre-breaker detour + east section) ----
   {x:2100, y:1560, w:420, h:26}, {x:2620, y:1480, w:380, h:26}, {x:3160, y:1560, w:420, h:26},
   {x:3700, y:1470, w:460, h:26}, {x:4300, y:1500, w:570, h:26}, {x:5000, y:1420, w:460, h:26},
@@ -256,9 +266,9 @@ const SOLIDS = [
   {x:9200, y:1560, w:44, h:220, crack:'road2'},
   // ---- Area 6: container port (descent from the desert, dock, harbor basin) ----
   {x:23800, y:2060, w:500, h:920}, {x:24300, y:2320, w:500, h:660},   // container steps down the cliff
-  {x:24800, y:2380, w:2800, h:600},                                   // west dock (top 2380)
+  {x:24800, y:2380, w:600, h:600}, {x:25430, y:2380, w:2170, h:600},   // west dock (top 2380; gap = hub shaft)
   {x:27600, y:2900, w:12200, h:80},                                   // basin floor (top 2900)
-  {x:39800, y:2380, w:5400, h:600},                                   // far shore (top 2380)
+  {x:39800, y:2380, w:5080, h:600}, {x:45080, y:2380, w:120, h:600},   // far shore (top 2380; gap = tower shaft)
   {x:25800, y:2260, w:300, h:120}, {x:26100, y:2140, w:300, h:240},    // dive-gear container stack (butted: two 120px step-ups)
   {x:26800, y:1980, w:700, h:26},                                     // crane jib (sniper perch)
   // sunken ship hold on the basin floor: entry gap at the roof's east end
@@ -270,8 +280,17 @@ const SOLIDS = [
   {x:31800, y:2380, w:700, h:240},
   // ---- Area 7: the bridge (deck top y1500, three breaks) ----
   {x:32600, y:1500, w:3400, h:60}, {x:36360, y:1500, w:3240, h:60},
-  {x:40160, y:1500, w:2400, h:60}, {x:43320, y:1500, w:1880, h:60},
-  {x:45080, y:900, w:120, h:600},                                     // clock tower exterior (sealed for now)
+  {x:40160, y:1500, w:2400, h:60}, {x:43320, y:1500, w:1629, h:60}, {x:44991, y:1500, w:209, h:60},   // deck4 (gap = tower shaft hatch)
+  {x:45080, y:900, w:120, h:2540},                                    // clock tower (its west face forms the shaft's east wall)
+  // ---- Area 8: the station + maintenance passage (floor top y3440) ----
+  // One deep band under the whole world. The ceiling (y2980) is pierced
+  // only at the seven shaft wells; every shaft is a ladder the whole way.
+  {x:-2640, y:3440, w:47840, h:120},                                 // passage floor
+  {x:-2640, y:2980, w:980, h:100}, {x:-1300, y:2980, w:2150, h:100},
+  {x:880, y:2980, w:7420, h:100}, {x:8330, y:2980, w:1870, h:100},
+  {x:10230, y:2980, w:4270, h:100}, {x:14530, y:2980, w:10870, h:100},
+  {x:25430, y:2980, w:19450, h:100}, {x:45080, y:2980, w:120, h:100},   // passage ceiling pieces
+  {x:44880, y:1560, w:40, h:1520},                                   // tower shaft west wall (stops at the passage ceiling: the shaft opens into the passage at floor level)
 ];
 // One-way platforms {x,y,w}
 const PLATFORMS = [
@@ -294,6 +313,11 @@ const PLATFORMS = [
   {x:-1040, y:420, w:220}, {x:-660, y:460, w:220},
   // Area 2 revisit: canopy extension east of the post crack
   {x:-2180, y:290, w:300},
+  // Area 8 shaft hatch covers: flush one-way lids — runners cross,
+  // climbers pass through (same pattern as the Area 5 shaft hatches)
+  {x:850, y:1780, w:36}, {x:850, y:2680, w:36},
+  {x:8295, y:2680, w:40}, {x:10195, y:1780, w:40}, {x:10195, y:2680, w:40},
+  {x:14495, y:1780, w:40}, {x:25395, y:2380, w:40}, {x:44949, y:1500, w:42},
 ];
 // Crumbling platforms (Area 3 rooftop route): stand ~0.55s -> fall, back in 4s
 const CRUMBLES = [
@@ -316,6 +340,14 @@ const LADDERS = [
   {x:23810, y:1780, w:30, h:280},   // step1 top -> desert ground
   {x:33680, y:1500, w:30, h:940},   // harbor water -> bridge deck (pier ladder)
   {x:43330, y:1500, w:30, h:880},   // far shore -> deck4 (gap3 cliff ladder)
+  // Area 8 hub shafts (top -> the maintenance passage floor, y3440)
+  {x:-1495, y:1010, w:30, h:2430},   // gear cave -> passage (jungle station)
+  {x:855,  y:1010, w:30, h:2430},   // subway / ruined building column -> passage (city station)
+  {x:8305, y:2680, w:30, h:760},    // Area 5 street -> passage (mideast station)
+  {x:10205, y:1780, w:30, h:1660},   // Area 3 ground -> passage (warzone station; crosses the street level)
+  {x:14505, y:1780, w:30, h:1660},   // desert ground -> passage (desert station)
+  {x:25405, y:2380, w:30, h:1060},   // port dock -> passage (port station)
+  {x:44955, y:1500, w:30, h:1940},   // clock tower shaft -> the station
 ];
 // Cars: cover + standable solids {x,y,w,h,color}
 const CARS = [
@@ -340,6 +372,9 @@ const PROPS = [
   {x:1750, y:1730, w:70, h:50}, {x:1920, y:1650, w:70, h:130}, {x:1500, y:1716, w:72, h:64},
   {x:7550, y:1716, w:64, h:64}, {x:8000, y:1716, w:64, h:64},
   {x:8750, y:1730, w:70, h:50}, {x:8900, y:1650, w:70, h:130},
+  // Area 8: station pillar cover row + passage pipe blocks (standable)
+  {x:43000, y:3372, w:64, h:68}, {x:43600, y:3372, w:64, h:68}, {x:44200, y:3372, w:64, h:68},
+  {x:12000, y:3380, w:90, h:60}, {x:30000, y:3380, w:90, h:60},
 ];
 const ALL_SOLIDS = SOLIDS.concat(CARS, PROPS);
 // Crack blocks live inside SOLIDS (so every collision / LOS / raycast path
@@ -371,6 +406,7 @@ const SAFEHOUSES = [ SAFEHOUSE,
   {x:8000, y:2264, w:170, h:56},   // Area 5, far roofs across the chasm
   {x:25200, y:2324, w:170, h:56},   // Area 6, port dock
   {x:44400, y:2324, w:170, h:56},   // far shore, under the bridge's east end
+  {x:44000, y:3384, w:170, h:56},   // Area 8, the station concourse
 ];
 const EXTRACTION = {x:4980, y:644, w:240, h:56};
 const DASH_ITEM = {x:1900, y:342, w:28, h:28};   // on B3 roof (top=400), west of the AC prop
@@ -382,6 +418,29 @@ const AIRDASH_ITEM = {x:38000, y:1442, w:28, h:28};   // bridge deck2 (top=1500)
 const TOWER_GATE = {x:44680, y:1444, w:200, h:56};   // clock tower door, bridge deck4
 // Harbor water (Area 6): surface y2440, basin floor top y2900.
 const WATER = [ {x:27600, y:2440, w:12200, h:460} ];
+// Area 8 train stations: door points on the passage floor (top y3440).
+// A line opens the first time Rei stands at its door; the train runs
+// only between opened stations (spec 4.1: fast travel is the train,
+// and only lines opened from an area side can be used).
+const STATIONS = [
+  {id:'jungle',  name:'ジャングル',     x:-1480},
+  {id:'city',    name:'都会・夜',       x:868},
+  {id:'mideast', name:'中東の街並み',   x:8318},
+  {id:'warzone', name:'紛争地帯',       x:10218},
+  {id:'desert',  name:'砂漠',           x:14518},
+  {id:'port',    name:'コンテナ港',     x:25418},
+  {id:'station', name:'駅（ハブ）',     x:44300},
+];
+function stationAt(p){
+  if(Math.abs((p.y+pH(p))-3440)>6) return null;
+  return STATIONS.find(st=>Math.abs(p.x+P_W/2-st.x)<70) || null;
+}
+function trainRide(s, toId){
+  const p=s.player, from=stationAt(p), to=STATIONS.find(t=>t.id===toId);
+  if(!from || !to || !s.stations[toId] || from.id===toId) return false;
+  p.x=to.x-P_W/2; p.y=3440-56; p.vx=0; p.vy=0; p.climb=false; p.wireState=null; p.wallSliding=false;
+  return true;
+}
 const ANCHORS = [ {x:7500, y:2060}, {x:9350, y:2160}, {x:10800, y:2380} ];   // wire anchor rings (Area 5)
 const LISTENING_POST = {x:-2540, y:234, w:340, h:56};   // on the canopy (top=290), Area 2 goal
 
@@ -423,6 +482,12 @@ const ENEMY_DEFS = [
   {id:'L4', type:'launcher', x:39000, minX:38600, maxX:39500, floorY:1500, hp:2},
   {id:'s8', type:'sniper', x:41800, floorY:1500, zone:{x0:42400, x1:44900, levelY:1500}},
   {id:'h2', type:'heavy',  x:44200, minX:43800, maxX:44700, floorY:1500, hp:3},
+  // Area 8: the maintenance passage is not empty — something has started moving down there
+  {id:'r6', type:'runner', x:5000, minX:4200, maxX:5800, floorY:3440},
+  {id:'L5', type:'launcher', x:15000, minX:14400, maxX:15600, floorY:3440, hp:2},
+  {id:'a19', type:'agent', x:20000, minX:19000, maxX:21000, floorY:3440},
+  {id:'a20', type:'agent', x:35000, minX:34000, maxX:36000, floorY:3440},
+  {id:'a21', type:'agent', x:41000, minX:40000, maxX:42000, floorY:3440},
 ];
 const GATES = [
   {id:'dash',    name:'⚡ ダッシュゲート（長い溝）', col:10, row:2, need:'DASH'},
@@ -474,6 +539,7 @@ function createState(){
     bullets:[], tracers:[], booms:[], breachItem:null, spawn:null,
     crumbles: CRUMBLES.map(c=>({ ...c, phase:'idle', t:0 })),
     explored:{}, gatesSeen:{}, pickups: PICKUPS.map(p=>({...p})),
+    stations:{}, cleared8:false, stationSeen:false, atStation:null,
     saveFlashT:0, clearShown:false,
   };
 }
@@ -484,7 +550,7 @@ function serialize(s){
     deadHeavies: s.enemies.filter(e=>e.type==='heavy'&&!e.alive).map(e=>e.id),
     cracksBroken: brokenCrackIds(), carsDestroyed: destroyedCarIdxs(),
     spawn: s.spawn||null,
-    explored:s.explored, gatesSeen:s.gatesSeen,
+    explored:s.explored, gatesSeen:s.gatesSeen, stations:s.stations, cleared8:s.cleared8, stationSeen:s.stationSeen,
     pickupsTaken: s.pickups.filter(p=>p.taken).map(p=>p.id) };
 }
 function applySave(s, d){
@@ -495,6 +561,7 @@ function applySave(s, d){
   (d.deadHeavies||[]).forEach(id=>{ const e=s.enemies.find(e=>e.id===id); if(e) e.alive=false; });
   applyCracks(d.cracksBroken); applyCars(d.carsDestroyed);
   s.explored = d.explored||{}; s.gatesSeen = d.gatesSeen||{};
+  s.stations = d.stations||{}; s.cleared8 = !!d.cleared8; s.stationSeen = !!d.stationSeen;
   (d.deadSnipers||[]).forEach(id=>{ const e=s.enemies.find(e=>e.id===id); if(e) e.alive=false; });
   (d.pickupsTaken||[]).forEach(id=>{ const p=s.pickups.find(p=>p.id===id); if(p) p.taken=true; });
   return s;
@@ -1299,6 +1366,15 @@ function stepWorld(s, inp, dt){
   s.inSafeHouse = !!house;
   if(house){ s.spawn={x:house.x+40, y:house.y}; if(p.hp<p.maxHp || s.dirty){ p.hp=p.maxHp; s.justSaved=true; } }
   if(s.dash || s.wallkick || s.breach || s.djump || s.wire || s.dive || s.airdash || (s1&&!s1.alive) || s.cleared || s.cleared2) s.dirty=true;
+  // Area 8: standing at a station door opens its line; opening every
+  // line completes the hub (AREA 8 CLEAR). First arrival at the
+  // concourse carries the story beat: something is moving down here.
+  s.atStation = stationAt(p);
+  if(s.atStation && !s.stations[s.atStation.id]){
+    s.stations[s.atStation.id]=true; s.justOpenedStation=s.atStation; s.dirty=true;
+    if(STATIONS.every(st=>s.stations[st.id]) && !s.cleared8){ s.cleared8=true; s.justCleared8=true; }
+  }
+  if(!s.stationSeen && p.x>42400 && p.y>3000){ s.stationSeen=true; s.justStationSeen=true; }
   // extraction
   if(!s.cleared && rectsOverlap(playerRect(p), EXTRACTION)){ s.cleared=true; s.justCleared=true; s.dirty=true; }
   // listening post (Area 2 clear)
@@ -1409,7 +1485,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=290';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=300';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -1850,7 +1926,10 @@ function drawWorld(s, dt){
       for(let x=off-iw;x<VW+iw;x+=iw) ctx.drawImage(rec.img, x, by, iw, ih);
       ctx.restore();
     };
-    if(pcy>2050){
+    if(pcy>3000){
+      // underground: no photo backdrop — the passage band is drawn in
+      // the world pass below (station texture, doors, the parked train)
+    } else if(pcy>2050){
       drawSpan(IMG[(camX+VW/2>=19000)? 'port-bg' : 'mideast-bg'], 0.3, 0, VW);
       ctx.save(); ctx.scale(SCALE,SCALE);
       ctx.fillStyle='rgba(20,10,2,0.22)'; ctx.fillRect(0,0,VW,VH);
@@ -1901,6 +1980,35 @@ function drawWorld(s, dt){
     ctx.fillStyle='#ffca7a'; for(let i=0;i<6;i++){ ctx.globalAlpha=0.75; ctx.fillRect(664+i*122,902,64,30); } ctx.globalAlpha=1;
     ctx.fillStyle='#1b2742'; for(let x=640;x<2400;x+=180) ctx.fillRect(x,806,54,7); // ceiling lights base
     ctx.fillStyle='rgba(255,214,140,0.85)'; for(let x=640;x<2400;x+=180) ctx.fillRect(x+8,807,38,3);
+  }
+
+  // maintenance passage backdrop (Area 8): dark band + the realized
+  // station texture tiled over the visible span, the parked hub train,
+  // station doors with name signs, steam wisps (all decoration)
+  if(camY+VH>2980){
+    ctx.fillStyle='#07090f'; ctx.fillRect(-2640,2980,47840,580);
+    if(IMG.subway.ok){
+      const bx=Math.max(-2640, Math.floor(camX)-80), bw=Math.min(45200, camX+VW+80)-bx, by=3120, bh=300;
+      const tw=bh*IMG.subway.img.naturalWidth/IMG.subway.img.naturalHeight;
+      ctx.save(); ctx.beginPath(); ctx.rect(bx,by,bw,bh); ctx.clip();
+      for(let x=bx-((bx%tw)+tw)%tw-tw; x<bx+bw; x+=tw) ctx.drawImage(IMG.subway.img, x, by, tw, bh);
+      ctx.fillStyle='rgba(4,6,12,0.45)'; ctx.fillRect(bx,by,bw,bh);
+      ctx.restore();
+    }
+    ctx.fillStyle='#10182b'; ctx.fillRect(42400,3290,1500,150);
+    ctx.fillStyle='#ffca7a'; for(let i=0;i<10;i++){ ctx.globalAlpha=0.8; ctx.fillRect(42440+i*148,3318,84,40); } ctx.globalAlpha=1;
+    ctx.fillStyle='#1b2742'; ctx.fillRect(42400,3268,1500,22);
+    ctx.font='bold 13px sans-serif'; ctx.textAlign='center';
+    for(const st of STATIONS){
+      ctx.fillStyle='#0d1424'; ctx.fillRect(st.x-42,3296,84,144);
+      ctx.fillStyle= s.stations[st.id]? '#7dffb0' : '#5a6c8f';
+      ctx.fillRect(st.x-42,3296,84,6);
+      ctx.fillStyle='#dfe8ff'; ctx.fillText(st.name, st.x, 3284);
+    }
+    ctx.textAlign='left';
+    ctx.fillStyle='rgba(200,220,255,0.05)';
+    ctx.beginPath(); ctx.ellipse(43800,3180,300,26,0,0,7); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(44500,3220,220,20,0,0,7); ctx.fill();
   }
 
   // building facades
@@ -2408,7 +2516,7 @@ function drawMap(s){
 let S = createState();
 const hadSave = !!storageLoad();
 if(hadSave) applySave(S, storageLoad());
-let started=false, mapOpen=false, clearOpen=false, lastSaveToast=-9;
+let started=false, mapOpen=false, clearOpen=false, trainOpen=false, lastSaveToast=-9;
 const $=id=>document.getElementById(id);
 const toastEl=$('toast'); let toastTimer=null;
 function toast(msg, ms){
@@ -2425,9 +2533,9 @@ function syncHud(){
   $('btn-dash').style.display = S.dash? 'block':'none';
   // area label + squall caption (updated only on change)
   const pcxH=S.player.x+P_W/2, pcyH=S.player.y+28;
-  const areaKey = pcyH>=2050? 'a5' : pcyH>=1150? (pcxH<11900?'a3':'a4') : (pcxH<-80?'a2':'a1');
+  const areaKey = pcyH>3000? 'a8' : pcyH>=2050? (pcxH>=23800?'a6':'a5') : pcyH>=1150? (pcxH>=30000?'a7': pcxH<11900?'a3':'a4') : (pcxH<-80?'a2':'a1');
   if(areaKey!==lastArea){ lastArea=areaKey;
-    $('area-name').textContent = {a1:'AREA 1 — 都会・夜', a2:'AREA 2 — ジャングル', a3:'AREA 3 — 紛争地帯', a4:'AREA 4 — 砂漠', a5:'AREA 5 — 中東の街並み'}[areaKey];
+    $('area-name').textContent = {a1:'AREA 1 — 都会・夜', a2:'AREA 2 — ジャングル', a3:'AREA 3 — 紛争地帯', a4:'AREA 4 — 砂漠', a5:'AREA 5 — 中東の街並み', a6:'AREA 6 — コンテナ港', a7:'AREA 7 — 橋の上', a8:'AREA 8 — 駅・地下通路'}[areaKey];
   }
   const inJungle = areaKey==='a2';
   const sq = inJungle && S.squall;
@@ -2435,7 +2543,7 @@ function syncHud(){
 }
 let padShown=null;
 function syncPad(){
-  const show = started && !mapOpen && !clearOpen;
+  const show = started && !mapOpen && !clearOpen && !trainOpen;
   if(show===padShown) return; padShown=show;
   $('pad').style.display = show? 'block':'none';
   if(!show) resetPad();
@@ -2459,6 +2567,22 @@ $('btn-to-title').addEventListener('click', ()=>{ clearOpen=false; $('clear-wrap
   started=false; $('hud').style.display='none'; $('title').style.display='flex'; syncPad(); });
 function openMap(){ mapOpen=true; $('map-wrap').style.display='flex'; drawMap(S); syncPad(); }
 function closeMap(){ mapOpen=false; $('map-wrap').style.display='none'; syncPad(); }
+function openTrain(){
+  if(!S.atStation) return;
+  trainOpen=true;
+  const list=$('train-list'); list.innerHTML='';
+  for(const st of STATIONS){
+    const b=document.createElement('button'); b.className='btn';
+    if(st.id===S.atStation.id){ b.textContent='🚃 '+st.name+'（現在地）'; b.disabled=true; }
+    else if(S.stations[st.id]){ b.textContent='🚃 '+st.name+' へ'; b.addEventListener('click', ()=>{ if(trainRide(S, st.id)){ closeTrain(); toast('🚃 '+st.name+' に到着', 1800); } }); }
+    else { b.textContent='🚃 '+st.name+'（未開通）'; b.disabled=true; }
+    list.appendChild(b);
+  }
+  $('train-wrap').style.display='flex'; syncPad();
+}
+function closeTrain(){ trainOpen=false; $('train-wrap').style.display='none'; syncPad(); }
+$('btn-train').addEventListener('click', openTrain);
+$('btn-train-close').addEventListener('click', closeTrain);
 $('btn-map').addEventListener('click', ()=>{ if(started) openMap(); });
 $('btn-map-close').addEventListener('click', closeMap);
 $('btn-reset').addEventListener('click', ()=>{
@@ -2473,7 +2597,8 @@ const keys={}; let jumpPulse=false, dashPulse=false, shootPulse=false, dashPulse
 addEventListener('keydown', e=>{
   if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(e.code)) e.preventDefault();
   if(e.code==='Enter' && !started){ startGame(); return; }
-  if(e.code==='KeyM' || e.code==='Escape'){ if(started){ mapOpen? closeMap() : (!clearOpen && openMap()); } return; }
+  if(e.code==='KeyM' || e.code==='Escape'){ if(started){ if(trainOpen) closeTrain(); else mapOpen? closeMap() : (!clearOpen && openMap()); } return; }
+  if(e.code==='KeyT'){ if(started && !trainOpen && !mapOpen && !clearOpen && S.atStation) openTrain(); return; }
   if(!e.repeat){
     if(e.code==='ArrowUp'||e.code==='KeyW'||e.code==='Space') jumpPulse=true;
     if(e.code==='ShiftLeft'||e.code==='ShiftRight'||e.code==='KeyX') dashPulse=true;
@@ -2619,7 +2744,7 @@ function frame(now){
   requestAnimationFrame(frame);
   let dt=(now-lastT)/1000; lastT=now;
   if(dt>0.05) dt=0.05;
-  if(started && !mapOpen && !clearOpen){
+  if(started && !mapOpen && !clearOpen && !trainOpen){
     const inp=buildInput();
     // dash pulse needs the flick direction even if no hold: temporarily set facing via input
     stepWorld(S, inp, dt);
@@ -2630,6 +2755,8 @@ function frame(now){
     if(S.justGotWire){ S.justGotWire=false; S.dirty=true; toast('🪝 ワイヤーランチャー 取得！ — 空中でジャンプを押すと近くの輪にワイヤーを掛けられる', 3400); }
     if(S.justGotDive){ S.justGotDive=false; S.dirty=true; toast('🤿 潜行装備 取得！ — 水中でスティック上下で潜れる。泳ぎを止めれば撃てる', 3400); }
     if(S.justGotAirdash){ S.justGotAirdash=false; S.dirty=true; toast('💨 ダッシュブースター 取得！ — 空中でもう一度ダッシュできる', 3400); }
+    if(S.justOpenedStation){ const st=S.justOpenedStation; S.justOpenedStation=null; toast('🚃 路線開通 — '+st.name, 2200); }
+    if(S.justStationSeen){ S.justStationSeen=false; toast('……地下で、何かが動き始めている', 3200); }
     if(S.justHealed){ S.justHealed=false; toast('✚ 回復した', 1400); }
     if(S.justSaved){
       S.justSaved=false; storageSave(S); S.dirty=false;
@@ -2695,13 +2822,24 @@ function frame(now){
       clearOpen=true; syncPad();
       const sec=Math.round(S.t);
       $('clear-title').textContent='AREA 7 CLEAR — 時計塔の外周に到達';
-      $('clear-note').textContent='塔の扉はまだ閉ざされています。内部へは駅・地下通路（ハブ）の完成を待ってください。';
+      $('clear-note').textContent='塔の足元の縦坑を降りると、地下の駅・保守通路に出られます。各エリアへの裏口と、電車のハブです。';
       $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ エアダッシュ取得済み';
+      $('clear-wrap').style.display='flex';
+    }
+    if(S.justCleared8){
+      S.justCleared8=false; storageSave(S);
+      clearOpen=true; syncPad();
+      const sec=Math.round(S.t);
+      $('clear-title').textContent='AREA 8 CLEAR — ハブ完成・全路線開通';
+      $('clear-note').textContent='駅のホームで「電車」ボタンを押すと、開通した路線で各エリアへ移動できます。後半「SECOND脱出援護編」は、この駅から始まります。';
+      $('clear-stats').textContent='クリアタイム '+Math.floor(sec/60)+'分'+(sec%60)+'秒／ 撃破 '+S.kills+' 体 ／ 全路線開通';
       $('clear-wrap').style.display='flex';
     }
     if(S.dirty && S.inSafeHouse) storageSave(S);
     syncHud();
     // the lock button exists only while prone; lit while aim-locked
+    const tb=$('btn-train'), wantTrain = S.atStation? 'block':'none';
+    if(tb.style.display!==wantTrain) tb.style.display=wantTrain;
     const lk=$('btn-lock'), showLock=!!S.player.prone;
     const wantDisp = showLock? 'block':'none';
     if(lk.style.display!==wantDisp) lk.style.display=wantDisp;
@@ -3641,16 +3779,92 @@ function runTests(){
        a && b && c && s2.dive && s2.airdash && s2.cleared6 && s2.cleared7,
        'dive='+a+' airdash='+b+' clear7='+c+' rt='+s2.dive+'/'+s2.airdash+'/'+s2.cleared6+'/'+s2.cleared7);
   }
+  // T85: the maintenance passage floor is continuous end to end
+  {
+    const s=createState(); const p=s.player;
+    s.enemies.forEach(e=>{ if(e.floorY===3440) e.alive=false; });
+    let allOk=true, badAt=0;
+    for(let x=-2000; x<=44800; x+=1600){
+      p.x=x; p.y=3440-56; p.vx=0; p.vy=0; p.climb=false;
+      for(let i=0;i<15;i++) stepWorld(s, baseInp(), DT);
+      if(Math.abs((p.y+56)-3440)>2){ allOk=false; badAt=x; break; }
+    }
+    ok('T85 passage floor continuous (jungle well to the station)', allOk, 'badAt='+badAt);
+  }
+
+  // T86: every hub shaft ladder climbs from the passage to its area floor
+  {
+    const tops=[[-1495,1010],[855,1010],[8305,2680],[10205,1780],[14505,1780],[25405,2380],[44955,1500]];
+    let allOk=true; const bad=[];
+    for(const [lx, topY] of tops){
+      const s=createState(); const p=s.player;
+      s.enemies.forEach(e=>{ if(e.floorY===3440) e.alive=false; });
+      p.x=lx+2; p.y=3440-56; p.vx=0; p.vy=0;
+      let reached=false;
+      for(let i=0;i<5000 && !reached;i++){
+        const inp=baseInp(); inp.up=true; stepWorld(s, inp, DT);
+        if(!p.climb && Math.abs((p.y+56)-topY)<4) reached=true;
+      }
+      if(!reached){ allOk=false; bad.push(lx+'->'+Math.round(p.y+56)); }
+    }
+    ok('T86 all seven hub shafts climb to their areas', allOk, 'bad='+bad.join(','));
+  }
+
+  // T87: station doors open lines; the train needs open lines; the hub completes
+  {
+    const s=createState(); const p=s.player;
+    s.enemies.forEach(e=>{ if(e.floorY===3440) e.alive=false; });
+    const visit=(st)=>{ p.x=st.x-13; p.y=3440-56; p.vx=0; p.vy=0; p.climb=false; for(let i=0;i<5;i++) stepWorld(s, baseInp(), DT); };
+    visit(STATIONS[0]);
+    const openedOne = !!s.stations.jungle && !s.cleared8;
+    const rideShut = trainRide(s, 'station')===false && Math.abs(p.x-(STATIONS[0].x-13))<2;
+    for(const st of STATIONS.slice(1)) visit(st);
+    const allOpen = STATIONS.every(st=>s.stations[st.id]) && s.cleared8;
+    p.x=STATIONS[0].x-13; p.y=3440-56; p.vx=0; p.vy=0; stepWorld(s, baseInp(), DT);
+    const rode = trainRide(s, 'station') && Math.abs(p.x+P_W/2-STATIONS[6].x)<2 && Math.abs((p.y+56)-3440)<2;
+    ok('T87 stations open on arrival; train runs open lines only; hub completes',
+       openedOne && rideShut && allOpen && rode,
+       'one='+openedOne+' shut='+rideShut+' all='+allOpen+' rode='+rode);
+  }
+
+  // T88: hub fields survive the save roundtrip
+  {
+    const s=createState(); s.stations={jungle:true, station:true}; s.cleared8=true; s.stationSeen=true;
+    const s2=applySave(createState(), serialize(s));
+    ok('T88 hub save roundtrip (stations/cleared8/stationSeen)',
+       !!(s2.stations.jungle && s2.stations.station && s2.cleared8 && s2.stationSeen));
+  }
+
+  // T89: the tower shaft — from deck4 down to the station door
+  {
+    const s=createState(); const p=s.player;
+    s.enemies.forEach(e=>{ if(e.floorY===3440) e.alive=false; });
+    p.x=44955; p.y=1500-56;
+    let down=false;
+    for(let i=0;i<5000 && !down;i++){
+      const inp=baseInp(); inp.down=true; stepWorld(s, inp, DT);
+      if(!p.climb && Math.abs((p.y+56)-3440)<4) down=true;
+    }
+    let opened=false;
+    for(let i=0;i<3000 && !opened;i++){
+      const inp=baseInp(); inp.left=true; stepWorld(s, inp, DT);
+      if(s.stations.station) opened=true;
+    }
+    ok('T89 tower shaft descends to the station; its door opens the hub line', down && opened,
+       'down='+down+' opened='+opened+' x='+Math.round(p.x));
+  }
+
   return {pass, fail, log};
 }
 const __host = (typeof window!=='undefined') ? window : globalThis;
 __host.__RL = { createState, stepWorld, stepPlayer, playerShoot, playerCovered, gateStatus,
-  serialize, applySave, runTests, applyPadInput, ENEMY_DEFS, LADDERS, DASH_ITEM, WALL_ITEM, LISTENING_POST };
+  serialize, applySave, runTests, applyPadInput, ENEMY_DEFS, LADDERS, DASH_ITEM, WALL_ITEM, LISTENING_POST,
+  STATIONS, stationAt, trainRide };
 if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
   el.style.display='block';
-  el.textContent='REDLINE AGENT — Backtrack Protocol v0.11.0 self-test\n'+
+  el.textContent='REDLINE AGENT — Backtrack Protocol v0.12.0 self-test\n'+
     'PASS '+r.pass+' / FAIL '+r.fail+'\n\n'+r.log.join('\n');
   document.title='TEST PASS '+r.pass+' FAIL '+r.fail;
   console.log(el.textContent);
