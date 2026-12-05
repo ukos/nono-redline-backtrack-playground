@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.14.1)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.15.0)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -164,7 +164,7 @@
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button>
     <button class="btn" id="btn-resume">▶ つづける</button></div>
-    <div id="version">prototype v0.14.1</div>
+    <div id="version">prototype v0.15.0</div>
   </div>
 
   <pre id="testout"></pre>
@@ -179,7 +179,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.14.1
+   REDLINE AGENT — Backtrack Protocol  prototype v0.15.0
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -495,6 +495,18 @@ function groundFracFromRows(rows){
 }
 function agentScaleK(e){ return e.type==='heavy'? 1.3 : (e.type==='runner'? 0.95 : 1); }
 function duckSquash(e){ return (e.alive && e.type==='runner' && e.ducking)? 0.82 : 1; }
+const SNIPER_FRAMES = [
+  {key:'sniper-level', dep:0,  cw:792, ch:472, bodyH:460, anchorX:560.2, bodyBot:465, muzX:6, muzY:95.8},
+  {key:'sniper-fan-0', dep:10, cw:798, ch:476, bodyH:466, anchorX:572.8, bodyBot:469, muzX:6, muzY:246.3},
+  {key:'sniper-fan-1', dep:36, cw:776, ch:438, bodyH:415, anchorX:583.1, bodyBot:420, muzX:6, muzY:412.6},
+  {key:'sniper-fan-2', dep:47, cw:688, ch:466, bodyH:460, anchorX:486.6, bodyBot:459, muzX:6, muzY:401.6},
+  {key:'sniper-fan-3', dep:54, cw:700, ch:524, bodyH:512, anchorX:500.4, bodyBot:517, muzX:6, muzY:473.1},
+];
+function sniperFrameFor(dep){
+  let best=SNIPER_FRAMES[0], bd=1e9;
+  for(const f of SNIPER_FRAMES){ const d=Math.abs(f.dep-dep); if(d<bd){ bd=d; best=f; } }
+  return best;
+}
 function latchWater(was, rect, ccx, ccy){
   if(was && rect){
     if(ccx>rect.x-6 && ccx<rect.x+rect.w+6 && ccy>rect.y-14 && ccy<rect.y+rect.h) return rect;
@@ -1587,13 +1599,13 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=440';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=450';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
 loadArt('rei','assets/rei.png');
 loadArt('agent','assets/agent.png');
-loadArt('sniper','assets/sniper.png');
+  for(const f of SNIPER_FRAMES) loadArt(f.key, 'assets/'+f.key+'.png');
 loadArt('car','assets/car.png');
 loadArt('pod','assets/pod.png');
 loadArt('facade','assets/facade.jpg');
@@ -1990,18 +2002,24 @@ function drawSniper(e){
   const er=enemyRect(e), cx=er.x+13, feet=e.floorY;
   // a dead sniper has no death art — he fades out in place over 0.5s
   const fade = e.alive ? 1 : Math.max(0, 1-(e.deathT||0)/0.5);
-  if(IMG.sniper.ok){
-    // realized sprite: prone, 160px wide, lying on floorY. Art faces left;
-    // flip when his laser aims to the right of his position.
-    const W=160, H=W*IMG.sniper.img.naturalHeight/IMG.sniper.img.naturalWidth;
-    const aimRight = (e.laserX!==undefined && e.laserX!==null)
-      ? (e.laserX > cx)
-      : (cx < (e.zone.x0+e.zone.x1)/2);
+  // crouched fan art (user spec 2026-12-06): the frame whose barrel
+  // depression is nearest the laser's actual angle is drawn, flipped
+  // when he aims right; the laser starts at that frame's muzzle.
+  const tx = (e.laserX!==undefined && e.laserX!==null) ? e.laserX : cx-100;
+  const ty = (e.laserY!==undefined && e.laserY!==null) ? e.laserY : feet;
+  const aimRight = tx > cx;
+  const dep = Math.max(0, Math.atan2(ty-(feet-62), Math.max(1, Math.abs(tx-cx))) * 180/Math.PI);
+  const fr = sniperFrameFor(dep), rec = IMG[fr.key];
+  if(rec && rec.ok){
+    const k = 100/fr.bodyH, W = fr.cw*k, H = fr.ch*k;
     ctx.save(); ctx.globalAlpha=fade; ctx.translate(cx, feet); if(aimRight) ctx.scale(-1,1);
-    ctx.drawImage(IMG.sniper.img, -W/2, -H, W, H);
+    ctx.drawImage(rec.img, -fr.anchorX*k, -fr.bodyBot*k, W, H);
     ctx.restore();
+    e.muzX = cx + (aimRight?-1:1) * (fr.muzX-fr.anchorX)*k;
+    e.muzY = feet + (fr.muzY-fr.bodyBot)*k;
     return;
   }
+  e.muzX = cx-31; e.muzY = er.y+27;
   ctx.save(); ctx.globalAlpha=fade; ctx.translate(cx,feet);
   ctx.fillStyle='#232733';
   ctx.beginPath(); ctx.moveTo(-9,0); ctx.lineTo(-6,-42); ctx.lineTo(7,-42); ctx.lineTo(10,0); ctx.closePath(); ctx.fill(); // long coat
@@ -2513,7 +2531,7 @@ function drawWorld(s, dt){
   // sniper lasers
   for(const e of s.enemies){
     if(!e.alive || e.type!=='sniper') continue;
-    const er=enemyRect(e), mx=er.x+13-31, my=er.y+27;
+    const er=enemyRect(e), mx=(e.muzX!==undefined?e.muzX:er.x+13-31), my=(e.muzY!==undefined?e.muzY:er.y+27);
     const locked=e.warnT>0.05;
     ctx.save();
     ctx.strokeStyle= locked? 'rgba(255,45,60,0.95)' : 'rgba(255,45,60,0.45)';
@@ -4157,12 +4175,21 @@ function runTests(){
       latchWater(true, w0, 30000, w0.y+w0.h+50)===null &&
       latchWater(false, null, 30000, 1000)===null, 'latch ok');
   }
+  // T99: sniper fan selection follows the aim depression
+  {
+    ok('T99 sniper frame follows the laser depression',
+      sniperFrameFor(0).key==='sniper-level' && sniperFrameFor(4).key==='sniper-level' &&
+      sniperFrameFor(8).key==='sniper-fan-0' && sniperFrameFor(20).key==='sniper-fan-0' &&
+      sniperFrameFor(25).key==='sniper-fan-1' && sniperFrameFor(40).key==='sniper-fan-1' &&
+      sniperFrameFor(45).key==='sniper-fan-2' && sniperFrameFor(54).key==='sniper-fan-3' &&
+      sniperFrameFor(90).key==='sniper-fan-3', 'fan ok');
+  }
   return {pass, fail, log};
 }
 const __host = (typeof window!=='undefined') ? window : globalThis;
 __host.__RL = { createState, stepWorld, stepPlayer, playerShoot, playerCovered, gateStatus,
   serialize, applySave, runTests, applyPadInput, ENEMY_DEFS, LADDERS, DASH_ITEM, WALL_ITEM, LISTENING_POST,
-  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, rgbToHsv, groundFracFromRows, agentScaleK, duckSquash, latchWater };
+  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, rgbToHsv, groundFracFromRows, agentScaleK, duckSquash, latchWater, SNIPER_FRAMES, sniperFrameFor };
 if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
