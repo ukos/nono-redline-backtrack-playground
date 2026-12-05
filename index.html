@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.13.5)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.13.6)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -162,7 +162,7 @@
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button>
     <button class="btn" id="btn-resume">▶ つづける</button></div>
-    <div id="version">prototype v0.13.5</div>
+    <div id="version">prototype v0.13.6</div>
   </div>
 
   <pre id="testout"></pre>
@@ -177,7 +177,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.13.5
+   REDLINE AGENT — Backtrack Protocol  prototype v0.13.6
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -441,6 +441,11 @@ const TOCCATA_NOTES = [[0,45,1.55,3],[0,61,1.55,3],[0,64,1.55,3],[0,67,1.55,3],[
 function createTitleGate(){
   return { armed:false,
     tap(bgmOn){ if(!bgmOn || this.armed) return 'pass'; this.armed=true; return 'unlock'; } };
+}
+function bgmWanted(sel){
+  if(!sel.bgmOn) return null;
+  if(!sel.started) return sel.armed? 'toccata' : null;
+  return bgmTrackFor(sel.player);
 }
 function bgmTrackFor(p){
   const cx=p.x+13, cy=p.feet-28;
@@ -1502,7 +1507,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=360';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=370';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -2651,7 +2656,7 @@ function bgmStart(){
   bgmTimer=setInterval(bgmPump, 110); bgmPump();
 }
 function bgmUpdate(){
-  const want=(started && bgmOn)? bgmTrackFor(S.player) : null;
+  const want=bgmWanted({started, bgmOn, armed:titleGate.armed, player:S.player});
   if(want===bgmCur){ if(want && AC && AC.state==='suspended') AC.resume(); return; }
   if(want) bgmStart(); else bgmStop();
 }
@@ -3988,12 +3993,24 @@ function runTests(){
       seq[0]==='unlock' && seq[1]==='pass' && seq[2]==='pass' && g2.tap(false)==='pass' && g2.tap(false)==='pass',
       'seq='+seq.join(','));
   }
+  // T94: wanted track — title (armed) plays the Toccata; in-game only Areas 7-8; off = silent
+  {
+    const mk=(x,feet)=>{ const p=createState().player; p.x=x; p.feet=feet; return p; };
+    const a1=mk(1000,1010), a8=mk(44300,3440);
+    ok('T94 bgmWanted: title armed -> toccata; title unarmed/off -> silent; game A1 silent, A8 toccata',
+      bgmWanted({started:false, bgmOn:true, armed:true, player:a1})==='toccata' &&
+      bgmWanted({started:false, bgmOn:true, armed:false, player:a1})===null &&
+      bgmWanted({started:false, bgmOn:false, armed:true, player:a1})===null &&
+      bgmWanted({started:true, bgmOn:true, armed:true, player:a1})===null &&
+      bgmWanted({started:true, bgmOn:true, armed:true, player:a8})==='toccata' &&
+      bgmWanted({started:true, bgmOn:false, armed:true, player:a8})===null);
+  }
   return {pass, fail, log};
 }
 const __host = (typeof window!=='undefined') ? window : globalThis;
 __host.__RL = { createState, stepWorld, stepPlayer, playerShoot, playerCovered, gateStatus,
   serialize, applySave, runTests, applyPadInput, ENEMY_DEFS, LADDERS, DASH_ITEM, WALL_ITEM, LISTENING_POST,
-  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate };
+  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted };
 if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
