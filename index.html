@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.13.0)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.13.1)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -81,9 +81,7 @@
     align-items:center; justify-content:center; background:radial-gradient(ellipse at 50% 42%, #0d1526 0%, #05070d 70%); }
   #title img { width:min(680px,92vw); height:auto; border-radius:6px;
     box-shadow:0 12px 60px rgba(0,0,0,.8), 0 0 42px rgba(255,40,60,.12); }
-  #start-prompt { margin-top:34px; font-size:17px; letter-spacing:4px; color:#e8eefb;
-    animation:blink 1.6s ease-in-out infinite; cursor:pointer; padding:12px 30px; }
-  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.35} }
+  #start-box { width:min(680px,92vw); margin-top:30px; }
   #version { position:absolute; bottom:10px; left:0; right:0; text-align:center;
     font-size:11px; color:#5b6579; letter-spacing:2px; }
   #testout { position:absolute; inset:0; z-index:20; background:#0a0e18; color:#b8ffd9;
@@ -162,8 +160,8 @@
 
   <div id="title">
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
-    <div id="start-prompt">TAP TO START</div>
-    <div id="version">prototype v0.13.0</div>
+    <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button></div>
+    <div id="version">prototype v0.13.1</div>
   </div>
 
   <pre id="testout"></pre>
@@ -178,7 +176,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.13.0
+   REDLINE AGENT — Backtrack Protocol  prototype v0.13.1
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -1499,7 +1497,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=310';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=320';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -2537,7 +2535,7 @@ function toast(msg, ms){
   toastEl.textContent=msg; toastEl.style.opacity=1;
   clearTimeout(toastTimer); toastTimer=setTimeout(()=>toastEl.style.opacity=0, ms||2400);
 }
-if(hadSave) $('start-prompt').textContent='TAP TO CONTINUE';
+if(hadSave) $('btn-start').textContent='▶ つづきから';
 
 let lastArea=null, lastSquall=null;
 function syncHud(){
@@ -2576,7 +2574,8 @@ function startGame(){
   syncPad();
   toast(S.dash? '作戦再開 — AREA 1「都会・夜」' : '作戦開始 — 屋上の補給キャッシュを探せ', 3000);
 }
-$('title').addEventListener('pointerdown', startGame);
+$('title').addEventListener('pointerdown', ()=>{ bgmEnsure(); });
+$('btn-start').addEventListener('click', startGame);
 $('btn-continue').addEventListener('click', ()=>{ clearOpen=false; $('clear-wrap').style.display='none'; syncPad(); });
 $('btn-to-title').addEventListener('click', ()=>{ clearOpen=false; $('clear-wrap').style.display='none';
   started=false; $('hud').style.display='none'; $('title').style.display='flex'; syncPad(); });
