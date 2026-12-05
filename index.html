@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.14.0)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.14.1)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -164,7 +164,7 @@
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button>
     <button class="btn" id="btn-resume">▶ つづける</button></div>
-    <div id="version">prototype v0.14.0</div>
+    <div id="version">prototype v0.14.1</div>
   </div>
 
   <pre id="testout"></pre>
@@ -179,7 +179,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.14.0
+   REDLINE AGENT — Backtrack Protocol  prototype v0.14.1
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -495,6 +495,13 @@ function groundFracFromRows(rows){
 }
 function agentScaleK(e){ return e.type==='heavy'? 1.3 : (e.type==='runner'? 0.95 : 1); }
 function duckSquash(e){ return (e.alive && e.type==='runner' && e.ducking)? 0.82 : 1; }
+function latchWater(was, rect, ccx, ccy){
+  if(was && rect){
+    if(ccx>rect.x-6 && ccx<rect.x+rect.w+6 && ccy>rect.y-14 && ccy<rect.y+rect.h) return rect;
+    return null;
+  }
+  return WATER.find(w=> ccx>w.x && ccx<w.x+w.w && ccy>w.y+10 && ccy<w.y+w.h) || null;
+}
 function bgmTrackFor(p){
   const cx=p.x+13, cy=p.feet-28;
   if(cy>3000) return 'toccata';
@@ -606,7 +613,7 @@ function createState(){
     cleared:false, cleared2:false, cleared3:false, cleared4:false, cleared5:false, cleared6:false, cleared7:false, kills:0, squallT:0, squall:false,
     enemies: ENEMY_DEFS.map(d=>({ ...d, hp:(d.hp||1), alive:true, dir:-1, aimT:0, fireT:0, warnT:0, walkT:0,
                                   moving:true, dead:false, deathT:0, deathPattern:null })),
-    bullets:[], tracers:[], booms:[], breachItem:null, spawn:null,
+    bullets:[], tracers:[], booms:[], splashes:[], ripples:[], breachItem:null, spawn:null,
     crumbles: CRUMBLES.map(c=>({ ...c, phase:'idle', t:0 })),
     explored:{}, gatesSeen:{}, pickups: PICKUPS.map(p=>({...p})),
     stations:{}, cleared8:false, stationSeen:false, atStation:null,
@@ -699,8 +706,20 @@ function stepPlayer(s, inp, dt){
   // pier ladder rises out of the harbor), the attack lock and the draw
   // pass all read it.
   { const ccx=p.x+P_W/2, ccy=p.y+pH(p)/2;
-    p.waterRect = WATER.find(w=> ccx>w.x && ccx<w.x+w.w && ccy>w.y && ccy<w.y+w.h) || null;
-    p.inWater = !!p.waterRect; }
+    const wasIn=p.inWater;
+    p.waterRect = latchWater(wasIn, p.waterRect, ccx, ccy);
+    p.inWater = !!p.waterRect;
+    if(p.inWater && !wasIn){
+      const w=p.waterRect, str=Math.min(1, Math.max(0.25, p.vy/500));
+      for(let i=0;i<14;i++){ const a=(i/13-0.5)*2; s.splashes.push({x:ccx+a*16, y:w.y, vx:a*130*(0.5+str), vy:-(120+260*str*(1-Math.abs(a)*0.6)), t:0, life:0.55}); }
+      s.ripples.push({x:ccx, y:w.y, t:0});
+    } }
+  for(let i=s.splashes.length-1;i>=0;i--){ const d=s.splashes[i]; d.t+=dt; d.x+=d.vx*dt; d.y+=d.vy*dt; d.vy+=1500*dt; if(d.t>=d.life) s.splashes.splice(i,1); }
+  for(let i=s.ripples.length-1;i>=0;i--){ const r=s.ripples[i]; r.t+=dt; if(r.t>=0.9) s.ripples.splice(i,1); }
+  if(p.inWater && p.waterRect && Math.abs(p.vx)>40 && (p.y-p.waterRect.y)<30){
+    p.rippleT=(p.rippleT||0)+dt;
+    if(p.rippleT>0.4){ p.rippleT=0; s.ripples.push({x:p.x+P_W/2, y:p.waterRect.y, t:0}); }
+  }
   // Wall-contact bookkeeping (ability 2): wallT counts up from the last
   // airborne wall contact (recorded during X integration below); grounded
   // steps clear the contact, and wallLockT is the wall-jump momentum window.
@@ -1568,7 +1587,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=430';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=440';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -1738,7 +1757,7 @@ function drawRei(p){
       if(p.invulnT>0 && Math.floor(p.invulnT*14)%2===0) ctx.globalAlpha=0.35;
       if(movingS){
         const recS = IMG['rei-swim2-'+(Math.floor(p.swimT*2.2)%2? 'b':'a')];
-        const kS=104.9/672, WS=recS.img.naturalWidth*kS, HS=recS.img.naturalHeight*kS;
+        const WS=119.7, HS=WS*recS.img.naturalHeight/recS.img.naturalWidth;
         ctx.drawImage(recS.img, -0.51*WS, -0.60*HS, WS, HS);
       } else {
         const aimB = Math.floor(p.swimT*0.8)%2===1 && IMG['rei-swim-aim-b'].ok;
@@ -2545,14 +2564,21 @@ function drawWorld(s, dt){
   }
   // player
   drawRei(p);
+  // harbor water (Area 6) in world space, over the swimmer: translucent
+  // body + bright surface line + drifting foam, plus splash and ripple fx
+  for(const w of WATER){
+    ctx.fillStyle='rgba(14,48,92,0.45)'; ctx.fillRect(w.x, w.y, w.w, w.h);
+    ctx.fillStyle='rgba(140,200,255,0.45)'; ctx.fillRect(w.x, w.y, w.w, 3);
+    ctx.fillStyle='rgba(200,230,255,0.22)';
+    const off=(s.t*26)%46;
+    for(let fx=w.x-off; fx<w.x+w.w; fx+=46) ctx.fillRect(fx, w.y+5, 22, 2);
+  }
+  for(const r of s.ripples){ const k=r.t/0.9; ctx.strokeStyle='rgba(190,225,255,'+(0.55*(1-k)).toFixed(3)+')'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.ellipse(r.x, r.y, 6+k*36, (6+k*36)*0.26, 0, 0, 7); ctx.stroke(); }
+  for(const d of s.splashes){ ctx.fillStyle='rgba(215,238,255,'+(0.85*(1-d.t/d.life)).toFixed(3)+')'; ctx.fillRect(d.x-1.5, d.y-3, 3, 4); }
   ctx.restore(); // world space end
 
   drawRain(dt);
-  // harbor water (Area 6): translucent body + a bright surface line
-  for(const w of WATER){
-    ctx.fillStyle='rgba(14,48,92,0.55)'; ctx.fillRect(w.x, w.y, w.w, w.h);
-    ctx.fillStyle='rgba(140,200,255,0.40)'; ctx.fillRect(w.x, w.y, w.w, 3);
-  }
   if(s.squall && (p.x+P_W/2)<-80) drawSquall(dt);
   if(pcy>1150 && pcy<=2050) drawDust(dt);
   // vignette
@@ -4120,12 +4146,23 @@ function runTests(){
       duckSquash({type:'runner', ducking:true, alive:false})===1,
       'K runner duck='+agentScaleK({type:'runner', ducking:true}));
   }
+  // T98: water latch hysteresis — no flicker at the surface line
+  {
+    const w0=WATER[0];
+    ok('T98 water latch: entry needs submersion, exit needs clearance',
+      latchWater(false, null, 30000, w0.y+5)===null &&
+      latchWater(false, null, 30000, w0.y+25)===w0 &&
+      latchWater(true, w0, 30000, w0.y-10)===w0 &&
+      latchWater(true, w0, 30000, w0.y-20)===null &&
+      latchWater(true, w0, 30000, w0.y+w0.h+50)===null &&
+      latchWater(false, null, 30000, 1000)===null, 'latch ok');
+  }
   return {pass, fail, log};
 }
 const __host = (typeof window!=='undefined') ? window : globalThis;
 __host.__RL = { createState, stepWorld, stepPlayer, playerShoot, playerCovered, gateStatus,
   serialize, applySave, runTests, applyPadInput, ENEMY_DEFS, LADDERS, DASH_ITEM, WALL_ITEM, LISTENING_POST,
-  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, rgbToHsv, groundFracFromRows, agentScaleK, duckSquash };
+  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, rgbToHsv, groundFracFromRows, agentScaleK, duckSquash, latchWater };
 if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
