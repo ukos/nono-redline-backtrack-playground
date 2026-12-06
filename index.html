@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.19.1)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.20.0)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -166,7 +166,7 @@
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button>
     <button class="btn" id="btn-resume">▶ つづける</button></div>
-    <div id="version">prototype v0.19.1</div>
+    <div id="version">prototype v0.20.0</div>
   </div>
 
   <pre id="testout"></pre>
@@ -181,7 +181,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.19.1
+   REDLINE AGENT — Backtrack Protocol  prototype v0.20.0
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -1711,7 +1711,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=487';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=488';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -2917,7 +2917,7 @@ function syncPad(){
   $('pad').style.display = show? 'block':'none';
   if(!show) resetPad();
 }
-function startGame(){
+function startGame(){ sfx('ui_choose');
   if(started) return; started=true;
   // Best-effort landscape lock (works on Android Chrome in fullscreen; ignored elsewhere)
   try{
@@ -2936,7 +2936,7 @@ function bgmUnlock(create){
   else if(AC && AC.state==='suspended') AC.resume();
 }
 const titleGate=createTitleGate();
-function titleTapGate(){ if(titleGate.tap(bgmOn)==='unlock'){ bgmUnlock(true); return true; } return false; }
+function titleTapGate(){ if(titleGate.tap(bgmOn)==='unlock'){ bgmUnlock(true); sfx('ui_next'); return true; } return false; }
 $('title').addEventListener('pointerdown', ()=>{ bgmUnlock(false); });
 $('title').addEventListener('touchend', ()=>{ bgmUnlock(true); }, {passive:true});
 $('title').addEventListener('click', e=>{ if(e.target && e.target.closest && e.target.closest('#start-box')) return; titleTapGate(); });
@@ -2951,9 +2951,196 @@ $('btn-start').addEventListener('click', ()=>{
   startGame();
 });
 $('btn-resume').addEventListener('click', ()=>{ if(titleTapGate()) return; if(hadSave) startGame(); });
-$('btn-continue').addEventListener('click', ()=>{ clearOpen=false; $('clear-wrap').style.display='none'; syncPad(); });
-$('btn-to-title').addEventListener('click', ()=>{ clearOpen=false; $('clear-wrap').style.display='none';
+$('btn-continue').addEventListener('click', ()=>{ sfx('ui_next'); clearOpen=false; $('clear-wrap').style.display='none'; syncPad(); });
+$('btn-to-title').addEventListener('click', ()=>{ sfx('ui_close'); clearOpen=false; $('clear-wrap').style.display='none';
   started=false; $('hud').style.display='none'; $('title').style.display='flex'; syncPad(); });
+/* NONO GAMES 標準の効果音モジュール（nono-sfx v1, 2026-12-07）
+   - 録音素材: Kenney の CC0 パック（Impact Sounds / RPG Audio / Interface Sounds）を MP3 にしたもの。
+     ゲームは使う分だけ assets/sfx/ に写し、SFX_FILES に「名前: [ファイル, ...]」で並べる（複数なら毎回ランダム）。
+   - 合成音: 動物の声など素材にないものは Web Audio で作る（SFX_SYNTH）。
+   - 音はゲームの AudioContext（AC）と主音量（master）に流す。BGM の ON/OFF がそのまま効く。
+   使い方: sfxInit(AC, master, "assets/sfx/") を音の解錠後に1回、あとは sfx("名前", {vol, rate, pan})。 */
+const SFX = { ac:null, out:null, base:"", buf:{}, loading:{}, last:{} };
+const SFX_FILES = {};   // the game fills this: name -> [file, ...]
+const SFX_SYNTH = {};   // name -> function(ac, out, t, opt)
+function sfxInit(ac, master, base){
+  if(SFX.ac || !ac) return;
+  SFX.ac = ac; SFX.base = base || "assets/sfx/";
+  SFX.out = ac.createGain(); SFX.out.gain.value = 0.8; SFX.out.connect(master || ac.destination);
+  for(const k in SFX_FILES) for(const f of SFX_FILES[k]) sfxLoad(f);
+}
+function sfxLoad(f){
+  if(SFX.buf[f] || SFX.loading[f] || !SFX.ac) return;
+  SFX.loading[f] = true;
+  fetch(SFX.base + f).then(r=>r.arrayBuffer()).then(a=>new Promise((ok,ng)=>SFX.ac.decodeAudioData(a, ok, ng)))
+    .then(b=>{ SFX.buf[f]=b; }).catch(()=>{}).finally(()=>{ SFX.loading[f]=false; });
+}
+function sfx(name, opt){
+  const ac=SFX.ac; if(!ac || ac.state!=="running") return;
+  const o=opt||{}, t=ac.currentTime;
+  // the same sound at most every 40 ms (footsteps and hits pile up otherwise)
+  if(SFX.last[name] && t-SFX.last[name] < (o.gap||0.04)) return; SFX.last[name]=t;
+  let node = SFX.out;
+  if(o.pan && ac.createStereoPanner){ const p=ac.createStereoPanner(); p.pan.value=Math.max(-1,Math.min(1,o.pan)); p.connect(node); node=p; }
+  if(SFX_SYNTH[name]){ SFX_SYNTH[name](ac, node, t, o); return; }
+  const list=SFX_FILES[name]; if(!list) return;
+  const f=list[(Math.random()*list.length)|0], b=SFX.buf[f]; if(!b){ sfxLoad(f); return; }
+  const s=ac.createBufferSource(), g=ac.createGain();
+  s.buffer=b; s.playbackRate.value=(o.rate||1)*(1+(Math.random()-0.5)*(o.vary===undefined?0.08:o.vary));
+  g.gain.value=o.vol===undefined?1:o.vol; s.connect(g); g.connect(node); s.start(t);
+}
+/* ---- synth helpers ---- */
+function sfxNoise(ac, sec){
+  const n=Math.floor(ac.sampleRate*sec), b=ac.createBuffer(1,n,ac.sampleRate), d=b.getChannelData(0);
+  for(let i=0;i<n;i++) d[i]=Math.random()*2-1; return b;
+}
+function sfxEnv(g, t, a, peak, hold, rel){
+  g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(peak,t+a);
+  g.gain.setValueAtTime(peak,t+a+hold); g.gain.exponentialRampToValueAtTime(0.0001,t+a+hold+rel);
+}
+// a voiced animal cry: a buzzy tone through two formant filters, pitch following a contour [[time, Hz], ...]
+function sfxVoice(ac, out, t, contour, o){
+  const osc=ac.createOscillator(), vib=ac.createOscillator(), vg=ac.createGain(), f1=ac.createBiquadFilter(), f2=ac.createBiquadFilter(), g=ac.createGain(), mix=ac.createGain();
+  osc.type="sawtooth"; f1.type="bandpass"; f1.frequency.value=o.f1||700; f1.Q.value=4; f2.type="bandpass"; f2.frequency.value=o.f2||1500; f2.Q.value=6;
+  vib.frequency.value=o.vibHz||5; vg.gain.value=o.vib||6; vib.connect(vg); vg.connect(osc.frequency);
+  osc.frequency.setValueAtTime(contour[0][1], t);
+  for(const [dt,hz] of contour.slice(1)) osc.frequency.exponentialRampToValueAtTime(hz, t+dt);
+  const end=contour[contour.length-1][0];
+  osc.connect(f1); osc.connect(f2); f1.connect(mix); f2.connect(mix); mix.connect(g); g.connect(out);
+  sfxEnv(g, t, o.att||0.05, o.vol||0.35, Math.max(0,end-(o.att||0.05)-(o.rel||0.3)), o.rel||0.3);
+  if(o.breath){ const n=ac.createBufferSource(), nf=ac.createBiquadFilter(), ng=ac.createGain(); n.buffer=sfxNoise(ac,end+0.1);
+    nf.type="bandpass"; nf.frequency.value=o.f1||700; nf.Q.value=1.5; n.connect(nf); nf.connect(ng); ng.connect(out); sfxEnv(ng,t,0.02,o.breath,Math.max(0,end-0.2),0.15); n.start(t); n.stop(t+end+0.1); }
+  osc.start(t); vib.start(t); osc.stop(t+end+0.05); vib.stop(t+end+0.05);
+}
+function sfxPuff(ac, out, t, sec, hz, q, vol){
+  const n=ac.createBufferSource(), f=ac.createBiquadFilter(), g=ac.createGain(); n.buffer=sfxNoise(ac,sec);
+  f.type="bandpass"; f.frequency.value=hz; f.Q.value=q; n.connect(f); f.connect(g); g.connect(out); sfxEnv(g,t,0.01,vol,sec*0.3,sec*0.6); n.start(t); n.stop(t+sec);
+}
+/* ---- standard synth voices ---- */
+SFX_SYNTH.howl   = (ac,out,t,o)=>sfxVoice(ac,out,t,[[0,380],[0.35,640],[1.3,600],[1.9,430]],{f1:800,f2:1600,vib:9,vibHz:5.5,att:0.25,rel:0.6,vol:0.3*(o.vol||1),breath:0.04});
+SFX_SYNTH.bark   = (ac,out,t,o)=>{ for(let k=0;k<(o.times||2);k++) sfxVoice(ac,out,t+k*0.22,[[0,330],[0.05,420],[0.14,260]],{f1:650,f2:1400,vib:0,att:0.01,rel:0.08,vol:0.45*(o.vol||1),breath:0.12}); };
+SFX_SYNTH.growl  = (ac,out,t,o)=>sfxVoice(ac,out,t,[[0,90],[0.4,110],[0.9,85]],{f1:350,f2:900,vib:20,vibHz:28,att:0.08,rel:0.25,vol:0.4*(o.vol||1),breath:0.1});
+SFX_SYNTH.roar   = (ac,out,t,o)=>sfxVoice(ac,out,t,[[0,140],[0.25,220],[0.9,170],[1.3,110]],{f1:500,f2:1100,vib:25,vibHz:22,att:0.06,rel:0.4,vol:0.45*(o.vol||1),breath:0.2});
+SFX_SYNTH.yelp   = (ac,out,t,o)=>sfxVoice(ac,out,t,[[0,700],[0.08,1000],[0.25,600]],{f1:900,f2:2000,vib:0,att:0.01,rel:0.12,vol:0.3*(o.vol||1)});
+SFX_SYNTH.sniff  = (ac,out,t,o)=>{ for(let k=0;k<3;k++) sfxPuff(ac,out,t+k*0.13,0.09,2600,2,0.25*(o.vol||1)); };
+SFX_SYNTH.breath = (ac,out,t,o)=>sfxPuff(ac,out,t,0.5,900,0.8,0.12*(o.vol||1));
+SFX_SYNTH.whoosh = (ac,out,t,o)=>{ const n=ac.createBufferSource(), f=ac.createBiquadFilter(), g=ac.createGain(); n.buffer=sfxNoise(ac,0.3);
+  f.type="bandpass"; f.Q.value=3; f.frequency.setValueAtTime(600,t); f.frequency.exponentialRampToValueAtTime(3000,t+0.22);
+  n.connect(f); f.connect(g); g.connect(out); sfxEnv(g,t,0.04,0.3*(o.vol||1),0.06,0.18); n.start(t); n.stop(t+0.3); };
+SFX_SYNTH.shimmer= (ac,out,t,o)=>{ [0,0.07,0.14,0.21].forEach((d,i)=>{ const s=ac.createOscillator(), g=ac.createGain(); s.type="triangle";
+  s.frequency.value=[660,880,990,1320][i]*(o.low?0.5:1); s.connect(g); g.connect(out); sfxEnv(g,t+d,0.01,0.08*(o.vol||1),0.05,0.5); s.start(t+d); s.stop(t+d+0.7); }); };
+
+/* REDLINE AGENT — Backtrack Protocol: which sound plays for what
+   (NONO GAMES sfx standard v1, 2026-12-07 rollout) */
+Object.assign(SFX_FILES, {
+  step:       ["footstep_concrete_000.mp3","footstep_concrete_001.mp3","footstep_concrete_002.mp3","footstep_concrete_003.mp3","footstep_concrete_004.mp3"],
+  step_grass: ["footstep_grass_000.mp3","footstep_grass_001.mp3","footstep_grass_002.mp3","footstep_grass_003.mp3","footstep_grass_004.mp3"],
+  jump:       ["cloth1.mp3","cloth2.mp3"],
+  land:       ["impactSoft_medium_000.mp3","impactSoft_medium_001.mp3"],
+  knife:      ["knifeSlice.mp3","knifeSlice2.mp3"],
+  enemy_hit:  ["impactPunch_heavy_000.mp3","impactPunch_heavy_001.mp3"],
+  enemy_down: ["impactSoft_heavy_000.mp3","impactSoft_heavy_001.mp3"],
+  hurt:       ["impactPunch_medium_000.mp3","impactPunch_medium_001.mp3"],
+  break:      ["impactWood_heavy_000.mp3","impactWood_heavy_001.mp3","impactPlank_medium_000.mp3"],
+  door:       ["doorOpen_1.mp3","doorOpen_2.mp3"],
+  latch:      ["metalLatch.mp3","metalClick.mp3"],
+  pickup:     ["pluck_001.mp3"],
+  get:        ["confirmation_002.mp3"],
+  rest:       ["maximize_006.mp3"],
+  denied:     ["error_003.mp3"],
+  gameover:   ["bong_001.mp3"],
+  ui_next:    ["click_001.mp3"],
+  ui_choose:  ["select_001.mp3"],
+  ui_open:    ["open_001.mp3"],
+  ui_close:   ["close_001.mp3"],
+});
+// gunfire, explosions, water and the sniper's warning have no CC0
+// recording in the packs, so they are synthesized (same rule as the
+// standard's animal voices).
+SFX_SYNTH.shot = (ac,out,t,o)=>{ const v=o.vol||1;
+  const n=ac.createBufferSource(), f=ac.createBiquadFilter(), g=ac.createGain(); n.buffer=sfxNoise(ac,0.14);
+  f.type='highpass'; f.frequency.value=900; n.connect(f); f.connect(g); g.connect(out); sfxEnv(g,t,0.002,0.5*v,0.01,0.1); n.start(t); n.stop(t+0.15);
+  const s2=ac.createOscillator(), g2=ac.createGain(); s2.type='sine';
+  s2.frequency.setValueAtTime(160,t); s2.frequency.exponentialRampToValueAtTime(55,t+0.09);
+  s2.connect(g2); g2.connect(out); sfxEnv(g2,t,0.002,0.55*v,0.01,0.09); s2.start(t); s2.stop(t+0.12); };
+SFX_SYNTH.shot_big = (ac,out,t,o)=>{ const v=o.vol||1;
+  const n=ac.createBufferSource(), f=ac.createBiquadFilter(), g=ac.createGain(); n.buffer=sfxNoise(ac,0.3);
+  f.type='lowpass'; f.frequency.setValueAtTime(3200,t); f.frequency.exponentialRampToValueAtTime(300,t+0.22);
+  n.connect(f); f.connect(g); g.connect(out); sfxEnv(g,t,0.002,0.8*v,0.03,0.24); n.start(t); n.stop(t+0.32);
+  const s2=ac.createOscillator(), g2=ac.createGain(); s2.type='sine';
+  s2.frequency.setValueAtTime(120,t); s2.frequency.exponentialRampToValueAtTime(34,t+0.24);
+  s2.connect(g2); g2.connect(out); sfxEnv(g2,t,0.002,0.9*v,0.03,0.24); s2.start(t); s2.stop(t+0.3); };
+SFX_SYNTH.boom = (ac,out,t,o)=>{ const v=o.vol||1;
+  const n=ac.createBufferSource(), f=ac.createBiquadFilter(), g=ac.createGain(); n.buffer=sfxNoise(ac,0.55);
+  f.type='lowpass'; f.frequency.setValueAtTime(900,t); f.frequency.exponentialRampToValueAtTime(90,t+0.45);
+  n.connect(f); f.connect(g); g.connect(out); sfxEnv(g,t,0.004,0.85*v,0.05,0.42); n.start(t); n.stop(t+0.58);
+  const s2=ac.createOscillator(), g2=ac.createGain(); s2.type='sine';
+  s2.frequency.setValueAtTime(110,t); s2.frequency.exponentialRampToValueAtTime(28,t+0.4);
+  s2.connect(g2); g2.connect(out); sfxEnv(g2,t,0.004,0.8*v,0.05,0.4); s2.start(t); s2.stop(t+0.5); };
+SFX_SYNTH.splash = (ac,out,t,o)=>{ const v=o.vol||1;
+  const n=ac.createBufferSource(), f=ac.createBiquadFilter(), g=ac.createGain(); n.buffer=sfxNoise(ac,0.28);
+  f.type='bandpass'; f.Q.value=1.1; f.frequency.setValueAtTime(1800,t); f.frequency.exponentialRampToValueAtTime(500,t+0.2);
+  n.connect(f); f.connect(g); g.connect(out); sfxEnv(g,t,0.015,0.4*v,0.04,0.2); n.start(t); n.stop(t+0.3); };
+SFX_SYNTH.beep = (ac,out,t,o)=>{ const v=o.vol||1;
+  for(let k=0;k<2;k++){ const s2=ac.createOscillator(), g=ac.createGain(); s2.type='square'; s2.frequency.value=1560;
+    s2.connect(g); g.connect(out); sfxEnv(g,t+k*0.14,0.005,0.06*v,0.05,0.05); s2.start(t+k*0.14); s2.stop(t+k*0.14+0.12); } };
+// BGM on/off governs the effects too (THE WOLF rule): the toggle
+// routes through syncBgmBtn, which sets this gain.
+function sfxApplyGate(){ if(SFX.out) SFX.out.gain.value = bgmOn? 0.8: 0; }
+// Event sounds are derived by diffing the state around stepWorld, so
+// the pure logic (and its tests) stays untouched.
+let sfxStepAcc=60, sfxSwimAcc=0.3;
+function sfxClearedMask(s){ let m=0; if(s.cleared) m|=1; for(let i=2;i<=7;i++) if(s['cleared'+i]) m|=(1<<i); if(s.cleared8) m|=256; return m; }
+function sfxSnap(s){
+  const p=s.player;
+  let warnN=0; for(const e of s.enemies) if(e.warnT>0.02) warnN++;
+  return { hp:p.hp, maxHp:p.maxHp, dead:!!p.dead, kills:s.kills,
+    tracers:s.tracers.reduce((n,t)=>n+(t.enemy?0:1),0), bullets:s.bullets.length,
+    booms:s.booms.length, splashes:s.splashes.length, knifeKind:p.knifeKind,
+    dashT:p.dashT, airDashT:p.airDashT||0, wire:!!p.wireState, ground:!!p.onGround, vy:p.vy,
+    cracks:brokenCrackIds().length, clearedMask:sfxClearedMask(s), warnN, safe:!!s.inSafeHouse };
+}
+function sfxTick(pre, s, dt){
+  const p=s.player;
+  if(!pre.dead && p.dead){ sfx('gameover'); sfx('enemy_down',{vol:0.7}); }
+  else if(p.hp<pre.hp) sfx('hurt');
+  if(p.maxHp>pre.maxHp){ sfx('get'); sfx('shimmer'); }
+  else if(p.hp>pre.hp && !p.dead && !pre.dead && !s.inSafeHouse) sfx('pickup',{vol:0.8});
+  if(s.kills>pre.kills){ sfx('enemy_hit'); sfx('enemy_down',{vol:0.55}); }
+  if(s.tracers.reduce((n,t)=>n+(t.enemy?0:1),0)>pre.tracers) sfx(s.breach? 'shot_big':'shot', {vol:0.9});
+  if(s.bullets.length>pre.bullets) sfx('whoosh',{vol:0.5, rate:0.6});
+  if(s.booms.length>pre.booms) sfx('boom',{gap:0.09});
+  if(s.splashes.length>pre.splashes) sfx('splash',{vol:0.8});
+  if(p.knifeKind && p.knifeKind!==pre.knifeKind){
+    if(p.knifeKind==='slash') sfx('knife');
+    else if(p.knifeKind==='thrust'){ sfx('knife',{rate:1.3}); sfx('whoosh',{vol:0.5}); }
+    else if(p.knifeKind==='pull') sfx('whoosh',{vol:0.6, rate:0.8});
+  }
+  if(pre.dashT<=0 && p.dashT>0) sfx('whoosh',{vol:0.7});
+  if(pre.airDashT<=0 && (p.airDashT||0)>0) sfx('whoosh',{vol:0.8, rate:1.3});
+  if(!pre.wire && p.wireState) sfx('latch');
+  else if(pre.wire && !p.wireState && p.vy<-150) sfx('whoosh',{vol:0.55});
+  if(!pre.ground && p.onGround && pre.vy>300) sfx('land');
+  if(pre.ground && !p.onGround && p.vy<-260 && !p.climb) sfx('jump',{vol:0.7});
+  if(brokenCrackIds().length>pre.cracks) sfx('break');
+  const cm=sfxClearedMask(s);
+  if(cm & ~pre.clearedMask){ sfx('get'); sfx('shimmer',{vol:1.1}); }
+  let warnN=0; for(const e of s.enemies) if(e.warnT>0.02) warnN++;
+  if(warnN>pre.warnN) sfx('beep');
+  if(p.onGround && Math.abs(p.vx)>70 && !p.climb && !p.dead){
+    sfxStepAcc += Math.abs(p.vx)*dt;
+    if(sfxStepAcc>115){ sfxStepAcc=0; sfx((p.x+P_W/2)<-80 && (p.y+28)<1150? 'step_grass':'step', {vol:0.42}); }
+  } else if(p.climb && Math.abs(p.vy)>30){
+    sfxStepAcc += Math.abs(p.vy)*dt;
+    if(sfxStepAcc>150){ sfxStepAcc=0; sfx('step',{vol:0.3, rate:0.8}); }
+  } else sfxStepAcc=60;
+  if(p.inWater && (Math.abs(p.vx)>40 || Math.abs(p.vy)>40)){
+    sfxSwimAcc += dt;
+    if(sfxSwimAcc>0.42){ sfxSwimAcc=0; sfx('splash',{vol:0.3}); }
+  } else sfxSwimAcc=0.3;
+  if(!pre.safe && s.inSafeHouse) sfx('rest',{vol:0.8});
+}
+
 // ===== BGM: additive-organ synth (Toccata, Areas 7-8) =====
 let AC=null, bgmMaster=null, bgmTimer=null, bgmCur=null, bgmIdx=0, bgmBeat0=0;
 let bgmOn = (typeof localStorage==='undefined') ? true : (localStorage.getItem('redline-bgm-on')!=='0');
@@ -2966,6 +3153,7 @@ function bgmEnsure(){
   const wet=AC.createGain(); wet.gain.value=0.16;
   bgmMaster.connect(AC.destination);
   bgmMaster.connect(dly); dly.connect(fb); fb.connect(dly); dly.connect(wet); wet.connect(AC.destination);
+  if(typeof sfxInit==='function'){ sfxInit(AC, bgmMaster, 'assets/sfx/'); sfxApplyGate(); }
 }
 function organNote(t, midi, dur, layer){
   const f=440*Math.pow(2,(midi-69)/12);
@@ -3007,26 +3195,27 @@ function bgmUpdate(){
   if(want===bgmCur){ if(want && AC && AC.state==='suspended') AC.resume(); return; }
   if(want) bgmStart(); else bgmStop();
 }
-function syncBgmBtn(){ const b=$('btn-bgm'); if(!b) return; b.textContent=bgmOn? '🎵 BGM':'🔇 BGM'; b.style.opacity=bgmOn? '1':'0.55'; }
-$('btn-bgm').addEventListener('click', ()=>{ bgmOn=!bgmOn; try{ localStorage.setItem('redline-bgm-on', bgmOn?'1':'0'); }catch(e){} if(bgmOn) bgmUnlock(true); syncBgmBtn(); });
+function syncBgmBtn(){ const b=$('btn-bgm'); if(!b) return; b.textContent=bgmOn? '🎵 BGM':'🔇 BGM'; b.style.opacity=bgmOn? '1':'0.55'; sfxApplyGate(); }
+$('btn-bgm').addEventListener('click', ()=>{ bgmOn=!bgmOn; try{ localStorage.setItem('redline-bgm-on', bgmOn?'1':'0'); }catch(e){} if(bgmOn) bgmUnlock(true); syncBgmBtn(); sfx('ui_next'); });
 document.addEventListener('visibilitychange', ()=>{ if(!AC) return; if(document.hidden) AC.suspend(); else if(bgmCur) AC.resume(); });
 syncBgmBtn();
-function openMap(){ mapOpen=true; $('map-wrap').style.display='flex'; drawMap(S); syncPad(); }
-function closeMap(){ mapOpen=false; $('map-wrap').style.display='none'; syncPad(); }
+function openMap(){ sfx('ui_open'); mapOpen=true; $('map-wrap').style.display='flex'; drawMap(S); syncPad(); }
+function closeMap(){ sfx('ui_close'); mapOpen=false; $('map-wrap').style.display='none'; syncPad(); }
 function openTrain(){
   if(!S.atStation) return;
+  sfx('ui_open');
   trainOpen=true;
   const list=$('train-list'); list.innerHTML='';
   for(const st of STATIONS){
     const b=document.createElement('button'); b.className='btn';
     if(st.id===S.atStation.id){ b.textContent='🚃 '+st.name+'（現在地）'; b.disabled=true; }
-    else if(S.stations[st.id]){ b.textContent='🚃 '+st.name+' へ'; b.addEventListener('click', ()=>{ if(trainRide(S, st.id)){ closeTrain(); toast('🚃 '+st.name+' に到着', 1800); } }); }
+    else if(S.stations[st.id]){ b.textContent='🚃 '+st.name+' へ'; b.addEventListener('click', ()=>{ if(trainRide(S, st.id)){ sfx('door'); closeTrain(); toast('🚃 '+st.name+' に到着', 1800); } }); }
     else { b.textContent='🚃 '+st.name+'（未開通）'; b.disabled=true; }
     list.appendChild(b);
   }
   $('train-wrap').style.display='flex'; syncPad();
 }
-function closeTrain(){ trainOpen=false; $('train-wrap').style.display='none'; syncPad(); }
+function closeTrain(){ sfx('ui_close'); trainOpen=false; $('train-wrap').style.display='none'; syncPad(); }
 $('btn-train').addEventListener('click', openTrain);
 $('btn-train-close').addEventListener('click', closeTrain);
 $('btn-map').addEventListener('click', ()=>{ if(started) openMap(); });
@@ -3191,22 +3380,24 @@ function frame(now){
   if(started && !mapOpen && !clearOpen && !trainOpen){
     const inp=buildInput();
     // dash pulse needs the flick direction even if no hold: temporarily set facing via input
+    const sfxPre=sfxSnap(S);
     stepWorld(S, inp, dt);
-    if(S.justGotDash){ S.justGotDash=false; S.dirty=true; toast('⚡ DASH BOOST 取得！ — Shift／左右フリックでダッシュ', 3400); }
-    if(S.justGotWallkick){ S.justGotWallkick=false; S.dirty=true; toast('👢 軽量装備 取得！ — 壁に張り付いてジャンプを繰り返すと壁蹴りで登れる', 3400); }
-    if(S.justGotBreach){ S.justGotBreach=false; S.dirty=true; toast('💥 破砕弾 取得！ — ヒビの入った壁・シャッターを撃つと壊せる', 3400); }
-    if(S.justGotDjump){ S.justGotDjump=false; S.dirty=true; toast('🥾 ブーストブーツ 取得！ — 空中でもう一度ジャンプできる', 3400); }
-    if(S.justGotWire){ S.justGotWire=false; S.dirty=true; toast('🪝 ワイヤーランチャー 取得！ — 空中でジャンプを押すと近くの輪にワイヤーを掛けられる', 3400); }
-    if(S.justGotDive){ S.justGotDive=false; S.dirty=true; toast('🤿 潜行装備 取得！ — 水中でスティック上下で潜れる。泳ぎを止めれば撃てる', 3400); }
-    if(S.justGotAirdash){ S.justGotAirdash=false; S.dirty=true; toast('💨 ダッシュブースター 取得！ — 空中でもう一度ダッシュできる', 3400); }
-    if(S.justOpenedStation){ const st=S.justOpenedStation; S.justOpenedStation=null; toast('🚃 路線開通 — '+st.name, 2200); }
+    sfxTick(sfxPre, S, dt);
+    if(S.justGotDash){ S.justGotDash=false; sfx('get'); sfx('shimmer'); S.dirty=true; toast('⚡ DASH BOOST 取得！ — Shift／左右フリックでダッシュ', 3400); }
+    if(S.justGotWallkick){ S.justGotWallkick=false; sfx('get'); sfx('shimmer'); S.dirty=true; toast('👢 軽量装備 取得！ — 壁に張り付いてジャンプを繰り返すと壁蹴りで登れる', 3400); }
+    if(S.justGotBreach){ S.justGotBreach=false; sfx('get'); sfx('shimmer'); S.dirty=true; toast('💥 破砕弾 取得！ — ヒビの入った壁・シャッターを撃つと壊せる', 3400); }
+    if(S.justGotDjump){ S.justGotDjump=false; sfx('get'); sfx('shimmer'); S.dirty=true; toast('🥾 ブーストブーツ 取得！ — 空中でもう一度ジャンプできる', 3400); }
+    if(S.justGotWire){ S.justGotWire=false; sfx('get'); sfx('shimmer'); S.dirty=true; toast('🪝 ワイヤーランチャー 取得！ — 空中でジャンプを押すと近くの輪にワイヤーを掛けられる', 3400); }
+    if(S.justGotDive){ S.justGotDive=false; sfx('get'); sfx('shimmer'); S.dirty=true; toast('🤿 潜行装備 取得！ — 水中でスティック上下で潜れる。泳ぎを止めれば撃てる', 3400); }
+    if(S.justGotAirdash){ S.justGotAirdash=false; sfx('get'); sfx('shimmer'); S.dirty=true; toast('💨 ダッシュブースター 取得！ — 空中でもう一度ダッシュできる', 3400); }
+    if(S.justOpenedStation){ const st=S.justOpenedStation; S.justOpenedStation=null; sfx('door'); toast('🚃 路線開通 — '+st.name, 2200); }
     if(S.justStationSeen){ S.justStationSeen=false; toast('……地下で、何かが動き始めている', 3200); }
-    if(S.justHealed){ S.justHealed=false; toast('✚ 回復した', 1400); }
+    if(S.justHealed){ S.justHealed=false; sfx('pickup'); toast('✚ 回復した', 1400); }
     if(S.justSaved){
-      S.justSaved=false; storageSave(S); S.dirty=false;
+      S.justSaved=false; sfx('rest'); storageSave(S); S.dirty=false;
       if(now/1000-lastSaveToast>4){ lastSaveToast=now/1000; toast('✚ SAFE HOUSE — 回復＆セーブ完了', 1800); }
     }
-    if(S.justRespawned){ S.justRespawned=false; toast('セーフハウスから再開', 1800); }
+    if(S.justRespawned){ S.justRespawned=false; sfx('ui_next'); toast('セーフハウスから再開', 1800); }
     if(S.justCleared){
       S.justCleared=false; storageSave(S);
       clearOpen=true; syncPad();
