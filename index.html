@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.18.3)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.18.4)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -168,7 +168,7 @@
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button>
     <button class="btn" id="btn-resume">▶ つづける</button></div>
-    <div id="version">prototype v0.18.3</div>
+    <div id="version">prototype v0.18.4</div>
   </div>
 
   <pre id="testout"></pre>
@@ -183,7 +183,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.18.3
+   REDLINE AGENT — Backtrack Protocol  prototype v0.18.4
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -544,15 +544,9 @@ function shadowGroundY(x0, x1, feetY){
   }
   return best;
 }
-function drawContactShadow(cx, gy, w, alpha){
-  if(alpha<=0.01) return;
-  ctx.save();
-  ctx.fillStyle='rgba(0,0,0,'+alpha.toFixed(3)+')';
-  ctx.beginPath(); ctx.ellipse(cx, gy-2, w/2, Math.max(2, w*0.16), 0, 0, 7); ctx.fill();
-  ctx.fillStyle='rgba(0,0,0,'+(alpha*0.7).toFixed(3)+')';
-  ctx.beginPath(); ctx.ellipse(cx, gy-2, w*0.28, Math.max(1.2, w*0.09), 0, 0, 7); ctx.fill();
-  ctx.restore();
-}
+// drawContactShadow lives in the browser section below (it needs ctx;
+// in the pure section it threw ReferenceError every frame — v0.18.0
+// regression found in v0.18.4, see the note there).
 function groundFracFromRows(rows){
   const h=rows.length; if(!h) return 0;
   let mx=0; for(let i=0;i<h;i++) if(rows[i]>mx) mx=rows[i];
@@ -1680,7 +1674,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=483';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=484';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -2041,6 +2035,20 @@ function deathGroundFrac(rec){
   }catch(e){ frac=0; }
   deathGroundCache.set(rec, frac);
   return frac;
+}
+// contact shadow (v0.18.0 option B; MOVED here in v0.18.4 — it was
+// defined in the pure section, where the block-scoped ctx is not
+// visible: every frame threw inside drawWorld, the exception leaked
+// the canvas transform, and the world pass slid off-screen while the
+// screen-space backdrops kept drawing — the user's 'zoom' screenshots).
+function drawContactShadow(cx, gy, w, alpha){
+  if(alpha<=0.01) return;
+  ctx.save();
+  ctx.fillStyle='rgba(0,0,0,'+alpha.toFixed(3)+')';
+  ctx.beginPath(); ctx.ellipse(cx, gy-2, w/2, Math.max(2, w*0.16), 0, 0, 7); ctx.fill();
+  ctx.fillStyle='rgba(0,0,0,'+(alpha*0.7).toFixed(3)+')';
+  ctx.beginPath(); ctx.ellipse(cx, gy-2, w*0.28, Math.max(1.2, w*0.09), 0, 0, 7); ctx.fill();
+  ctx.restore();
 }
 function drawAgent(e){
   const er=enemyRect(e), cx=er.x+13, feet=e.floorY;
@@ -3174,7 +3182,7 @@ function frame(now){
     if(lk.style.display!==wantDisp) lk.style.display=wantDisp;
     lk.classList.toggle('active', !!(showLock && S.player.aimLock));
   }
-  if(started) drawWorld(S, dt);
+  if(started){ try{ drawWorld(S, dt); }catch(e){ ctx.setTransform(1,0,0,1,0,0); const dm=$('diag'); if(dm) dm.textContent='ERR: '+e.message; } }
   if(mapOpen) drawMap(S);
 }
 requestAnimationFrame(frame);
