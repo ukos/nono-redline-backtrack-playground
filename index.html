@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.18.0)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.18.1)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -164,7 +164,7 @@
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button>
     <button class="btn" id="btn-resume">▶ つづける</button></div>
-    <div id="version">prototype v0.18.0</div>
+    <div id="version">prototype v0.18.1</div>
   </div>
 
   <pre id="testout"></pre>
@@ -179,7 +179,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.18.0
+   REDLINE AGENT — Backtrack Protocol  prototype v0.18.1
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -484,6 +484,15 @@ function correctSuitPixels(buf){
     }
   }
   return delta;
+}
+// view fit (v0.18.1, user report: the world zoomed into a rock close-up):
+// guarantee the designed minimum view of 960x540 game px. Fitting by
+// height alone in a portrait/tall viewport shrank VW to ~250 and the
+// world became a narrow magnified slice; fit by whichever dimension
+// keeps both minima, showing more vertically when the screen is tall.
+function fitView(cw, ch){
+  const sc=Math.min(ch/540, cw/960);
+  return { SCALE: sc, VW: cw/sc, VH: ch/sc };
 }
 // ambient grade (v0.18.0, option B chosen by the user): cool the
 // character art toward the night scene so it sits in the painterly
@@ -1595,7 +1604,8 @@ function resize(){
   // the viewport shifts after load (URL bar), and a bare 100%x100% CSS size
   // can then stretch the bitmap non-uniformly (squashed startup rendering).
   cv.style.width=window.innerWidth+'px'; cv.style.height=window.innerHeight+'px';
-  SCALE=cv.height/540; VW=cv.width/SCALE; VH=540;
+  const f=fitView(cv.width, cv.height);
+  SCALE=f.SCALE; VW=f.VW; VH=f.VH;
 }
 addEventListener('resize', resize);
 if(window.visualViewport) visualViewport.addEventListener('resize', resize);
@@ -1653,7 +1663,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=480';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=481';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -3034,9 +3044,12 @@ function buildInput(){
 }
 
 /* ---------------- Main loop ---------------- */
-let lastT=performance.now();
+let lastT=performance.now(), lastVpW=0, lastVpH=0;
 function frame(now){
   requestAnimationFrame(frame);
+  // viewport watchdog (v0.18.1): some WebViews miss the resize event on
+  // rotation, which left the zoomed portrait fit on a landscape screen.
+  if(innerWidth!==lastVpW || innerHeight!==lastVpH){ lastVpW=innerWidth; lastVpH=innerHeight; resize(); }
   let dt=(now-lastT)/1000; lastT=now;
   if(dt>0.05) dt=0.05;
   bgmUpdate();
@@ -4048,6 +4061,14 @@ function runTests(){
       shadowGroundY(30000, 30026, 2000) === null &&
       shadowGroundY(30000, 30026, 2700) === 2900);
   }
+  // T105: view fit guarantees the 960x540 minimum view (v0.18.1)
+  {
+    const land=fitView(1752, 810), port=fitView(585, 1266), desk=fitView(1920, 1080);
+    ok('T105 view fit keeps the minimum view',
+      Math.abs(land.VW-1168)<2 && Math.abs(land.VH-540)<2 &&
+      port.VW>=959 && port.VH>=539 &&
+      Math.abs(desk.VW-960)<2 && Math.abs(desk.VH-540)<2);
+  }
   // T80: swimming into the sunken hold reaches the max-HP cache
   {
     const s=createState(); const p=s.player; s.dive=true;
@@ -4317,7 +4338,7 @@ function runTests(){
 const __host = (typeof window!=='undefined') ? window : globalThis;
 __host.__RL = { createState, stepWorld, stepPlayer, playerShoot, playerCovered, gateStatus,
   serialize, applySave, runTests, applyPadInput, ENEMY_DEFS, LADDERS, DASH_ITEM, WALL_ITEM, LISTENING_POST,
-  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, gradeCharPixel, gradeCharPixels, shadowGroundY, rgbToHsv, groundFracFromRows, agentScaleK, duckSquash, latchWater, SNIPER_FRAMES, sniperFrameFor };
+  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, gradeCharPixel, gradeCharPixels, shadowGroundY, fitView, rgbToHsv, groundFracFromRows, agentScaleK, duckSquash, latchWater, SNIPER_FRAMES, sniperFrameFor };
 if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
