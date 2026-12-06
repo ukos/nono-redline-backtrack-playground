@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.18.1)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.18.2)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -113,7 +113,7 @@
     </div>
     <div class="right">
       <div>
-        <span class="chip weapon">RIFLE</span>
+        <span class="chip weapon" id="weapon-chip">RIFLE</span>
       </div>
       <button class="chip" id="btn-map">🗺 MAP (M)</button>
       <button class="chip" id="btn-bgm">🎵 BGM</button>
@@ -164,7 +164,7 @@
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button>
     <button class="btn" id="btn-resume">▶ つづける</button></div>
-    <div id="version">prototype v0.18.1</div>
+    <div id="version">prototype v0.18.2</div>
   </div>
 
   <pre id="testout"></pre>
@@ -179,7 +179,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.18.1
+   REDLINE AGENT — Backtrack Protocol  prototype v0.18.2
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -494,6 +494,10 @@ function fitView(cw, ch){
   const sc=Math.min(ch/540, cw/960);
   return { SCALE: sc, VW: cw/sc, VH: ch/sc };
 }
+// weapon chip (v0.18.2, user decision): the HUD chip is a live readout
+// of the shot type — plain RIFLE until the breach shot is acquired,
+// then it shows the breach capability (every shot is breach-capable).
+function weaponChipText(hasBreach){ return hasBreach? 'RIFLE・破砕弾' : 'RIFLE'; }
 // ambient grade (v0.18.0, option B chosen by the user): cool the
 // character art toward the night scene so it sits in the painterly
 // backdrops — slight desaturation, a cool multiply, and an ambient
@@ -1663,7 +1667,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=481';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=482';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -2759,7 +2763,7 @@ function toast(msg, ms){
 }
 if(!hadSave) $('btn-resume').disabled=true;
 
-let lastArea=null, lastSquall=null;
+let lastArea=null, lastSquall=null; let lastWeapon='';
 function syncHud(){
   let hp=''; for(let i=0;i<S.player.maxHp;i++) hp+= i<S.player.hp? '♥' : '<span class="off">♥</span>';
   $('hp').innerHTML=hp;
@@ -2771,6 +2775,8 @@ function syncHud(){
   if(areaKey!==lastArea){ lastArea=areaKey;
     $('area-name').textContent = {a1:'AREA 1 — 都会・夜', a2:'AREA 2 — ジャングル', a3:'AREA 3 — 紛争地帯', a4:'AREA 4 — 砂漠', a5:'AREA 5 — 中東の街並み', a6:'AREA 6 — コンテナ港', a7:'AREA 7 — 橋の上', a8:'AREA 8 — 駅・地下通路'}[areaKey];
   }
+  const wtxt = weaponChipText(S.breach);
+  if(wtxt!==lastWeapon){ lastWeapon=wtxt; const wc=$('weapon-chip'); wc.textContent=wtxt; wc.classList.toggle('ready', S.breach); }
   const inJungle = areaKey==='a2';
   const sq = inJungle && S.squall;
   if(sq!==lastSquall){ lastSquall=sq; $('squall-note').style.display = sq? 'inline-block':'none'; }
@@ -4069,6 +4075,10 @@ function runTests(){
       port.VW>=959 && port.VH>=539 &&
       Math.abs(desk.VW-960)<2 && Math.abs(desk.VH-540)<2);
   }
+  // T106: weapon chip is a live breach readout (v0.18.2)
+  {
+    ok('T106 weapon chip text', weaponChipText(false)==='RIFLE' && weaponChipText(true)==='RIFLE・破砕弾');
+  }
   // T80: swimming into the sunken hold reaches the max-HP cache
   {
     const s=createState(); const p=s.player; s.dive=true;
@@ -4338,7 +4348,7 @@ function runTests(){
 const __host = (typeof window!=='undefined') ? window : globalThis;
 __host.__RL = { createState, stepWorld, stepPlayer, playerShoot, playerCovered, gateStatus,
   serialize, applySave, runTests, applyPadInput, ENEMY_DEFS, LADDERS, DASH_ITEM, WALL_ITEM, LISTENING_POST,
-  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, gradeCharPixel, gradeCharPixels, shadowGroundY, fitView, rgbToHsv, groundFracFromRows, agentScaleK, duckSquash, latchWater, SNIPER_FRAMES, sniperFrameFor };
+  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, gradeCharPixel, gradeCharPixels, shadowGroundY, fitView, weaponChipText, rgbToHsv, groundFracFromRows, agentScaleK, duckSquash, latchWater, SNIPER_FRAMES, sniperFrameFor };
 if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
