@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.17.0)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.17.1)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -164,7 +164,7 @@
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button>
     <button class="btn" id="btn-resume">▶ つづける</button></div>
-    <div id="version">prototype v0.17.0</div>
+    <div id="version">prototype v0.17.1</div>
   </div>
 
   <pre id="testout"></pre>
@@ -179,7 +179,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.17.0
+   REDLINE AGENT — Backtrack Protocol  prototype v0.17.1
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -495,6 +495,14 @@ function groundFracFromRows(rows){
 }
 function agentScaleK(e){ return e.type==='heavy'? 1.3 : (e.type==='runner'? 0.95 : 1); }
 function duckSquash(e){ return (e.alive && e.type==='runner' && e.ducking)? 0.82 : 1; }
+// air-dash art scale (v0.17.1, user report: too big): head-normalized —
+// headPx is the measured head height in each canvas, k draws it at Rei's
+// head size (~15 game px). The old shared 104.9/672 canvas constant drew
+// the lunge's body extent at ~195 game px.
+const AIRDASH_META = {
+  lunge: {headPx:136, k:0.110, ax:0.511, ay:0.450},
+  tuck:  {headPx:120, k:0.125, ax:0.345, ay:0.496},
+};
 const SNIPER_FRAMES = [
   {key:'sniper-level', dep:0,  cw:792, ch:472, bodyH:460, headPx:95,  k:0.174, anchorX:560.2, bodyBot:465, muzX:6, muzY:95.8},
   {key:'sniper-fan-0', dep:10, cw:798, ch:476, bodyH:466, headPx:112, k:0.147, anchorX:572.8, bodyBot:469, muzX:6, muzY:246.3},
@@ -598,7 +606,7 @@ const PICKUPS = [
   {id:'hp4', x:9350, y:2398, taken:false},                   // minaret ledge (Area 5)
   {id:'hp5', x:29600, y:2858, taken:false},                   // sunken hold (Area 6)
   {id:'hpup2', x:29900, y:2858, taken:false, kind:'maxhp'},   // sunken hold, deep end
-  {id:'hp6', x:44900, y:2338, taken:false},                   // far shore (Area 7 below)
+  {id:'hp6', x:44830, y:2338, taken:false},                   // far shore (Area 7 below; moved west out of the shaft pillar in v0.17.1)
 ];
 
 /* ---------------- Physics constants ---------------- */
@@ -1599,7 +1607,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=470';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=471';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -1792,8 +1800,9 @@ function drawRei(p){
       // lunge; each drawn centered on the box at its centroid anchor.
       const tuckA = p.airDashT>0.20 && IMG['rei-airdash-tuck'].ok;
       const recA = tuckA? IMG['rei-airdash-tuck'] : IMG['rei-airdash-lunge'];
-      const axA = tuckA? 0.345 : 0.511, ayA = tuckA? 0.496 : 0.450;
-      const kA=104.9/672, WA=recA.img.naturalWidth*kA, HA=recA.img.naturalHeight*kA;
+      const metaA = tuckA? AIRDASH_META.tuck : AIRDASH_META.lunge;
+      const axA = metaA.ax, ayA = metaA.ay;
+      const kA=metaA.k, WA=recA.img.naturalWidth*kA, HA=recA.img.naturalHeight*kA;
       ctx.save(); ctx.translate(cx, p.y+pH(p)/2); ctx.scale(p.face,1);
       if(p.invulnT>0 && Math.floor(p.invulnT*14)%2===0) ctx.globalAlpha=0.35;
       ctx.drawImage(recA.img, -axA*WA, -ayA*HA, WA, HA);
@@ -2062,12 +2071,21 @@ function drawWorld(s, dt){
     const drawSpan=(rec, par, x0, x1)=>{
       if(!rec.ok || x1<=x0) return;
       const ih=VH*1.16, iw=ih*rec.img.naturalWidth/rec.img.naturalHeight;
-      const off=-((camX*par)%iw);
+      // mirror tiling (v0.17.1, user report: the bridge backdrop showed
+      // a hard vertical seam): alternate tiles are flipped so the image
+      // edges always meet; the tile index comes from the world offset so
+      // the pattern stays fixed to the world while the camera moves.
+      const total=camX*par, idx0=Math.floor(total/iw), off=-(total-idx0*iw);
       let by=-(ih-VH)*0.5 - camY*par*0.35;
       by=Math.max(-(ih-VH), Math.min(0, by));
       ctx.save(); ctx.scale(SCALE,SCALE);
       ctx.beginPath(); ctx.rect(x0,0,x1-x0,VH); ctx.clip();
-      for(let x=off-iw;x<VW+iw;x+=iw) ctx.drawImage(rec.img, x, by, iw, ih);
+      let n=0;
+      for(let x=off-iw;x<VW+iw;x+=iw, n++){
+        const idx=idx0-1+n;
+        if(((idx%2)+2)%2===0){ ctx.drawImage(rec.img, x, by, iw, ih); }
+        else { ctx.save(); ctx.translate(x+iw, by); ctx.scale(-1,1); ctx.drawImage(rec.img, 0, 0, iw, ih); ctx.restore(); }
+      }
       ctx.restore();
     };
     if(pcy>3000){
@@ -3939,6 +3957,25 @@ function runTests(){
       if(body < 50 || body > 85) okB = false;
     }
     ok('T100 sniper head-normalized scale', okA && okB);
+  }
+  // T101: no pickup sits inside a solid (v0.17.1: hp6 was inside the
+  // Area 7 shaft pillar)
+  {
+    const s=createState();
+    let bad = null;
+    for(const pk of s.pickups){
+      for(const sd of SOLIDS){
+        if(pk.x+11 > sd.x && pk.x-11 < sd.x+sd.w && pk.y+11 > sd.y && pk.y-11 < sd.y+sd.h){ bad = pk.id; break; }
+      }
+      if(bad) break;
+    }
+    ok('T101 no pickup inside a solid', bad === null);
+  }
+  // T102: air-dash art is head-normalized (v0.17.1)
+  {
+    const hl = AIRDASH_META.lunge.headPx * AIRDASH_META.lunge.k;
+    const ht = AIRDASH_META.tuck.headPx * AIRDASH_META.tuck.k;
+    ok('T102 air-dash head-normalized scale', hl >= 14 && hl <= 16 && ht >= 14 && ht <= 16);
   }
   // T80: swimming into the sunken hold reaches the max-HP cache
   {
