@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.18.5)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.19.0)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -137,7 +137,7 @@
   <div class="panel-wrap" id="map-wrap">
     <div class="panel">
       <h2>MAP — 全エリア</h2>
-      <canvas id="mapcanvas" width="520" height="264"></canvas>
+      <canvas id="mapcanvas" width="640" height="340"></canvas>
       <div id="gate-list"></div>
       <button class="btn" id="btn-map-close">▶ マップを閉じる</button>
     </div>
@@ -166,7 +166,7 @@
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button>
     <button class="btn" id="btn-resume">▶ つづける</button></div>
-    <div id="version">prototype v0.18.5</div>
+    <div id="version">prototype v0.19.0</div>
   </div>
 
   <pre id="testout"></pre>
@@ -181,7 +181,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.18.5
+   REDLINE AGENT — Backtrack Protocol  prototype v0.19.0
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -657,6 +657,45 @@ const GATES = [
   {id:'dive',    name:'🤿 橋脚下の通路（コンテナ港）', col:72, row:9, need:'潜行装備'},
   {id:'airdash', name:'💨 橋の断裂（橋の上）', col:94, row:5, need:'エアダッシュ'},
 ];
+// ---- map diagram (v0.19.0): mermaid-style area/connection graph ----
+// The old room grid read as inorganic; the map is now a route diagram —
+// area boxes joined by connection lines, in the world's rough geography.
+const MAP_NODES = [
+  {id:2, x:78,  y:62,  icon:'🌴', name:'ジャングル',     color:'#7fae7a'},
+  {id:1, x:240, y:62,  icon:'🌆', name:'都会・夜',       color:'#8fa5c9'},
+  {id:4, x:452, y:62,  icon:'🏜', name:'砂漠',           color:'#e3cf8f'},
+  {id:7, x:566, y:62,  icon:'🌉', name:'橋の上',         color:'#9fd8e8'},
+  {id:3, x:240, y:166, icon:'💥', name:'紛争地帯',       color:'#d8a05c'},
+  {id:6, x:566, y:166, icon:'⚓', name:'コンテナ港',     color:'#7ac2d8'},
+  {id:5, x:240, y:256, icon:'🕌', name:'中東の街並み',   color:'#c9a0d8'},
+  {id:8, x:320, y:316, icon:'🚉', name:'駅・地下通路',   color:'#a8b8d8', wide:true},
+];
+const MAP_EDGES = [ [2,1],[1,3],[3,4],[3,5],[4,6],[6,7] ]; // walk routes
+// station dots on the Area 8 strip, west to east (geographic order)
+const MAP_STATIONS = [
+  {id:'jungle', x:70, label:'ジャングル'}, {id:'city', x:150, label:'都会'},
+  {id:'mideast', x:245, label:'中東'}, {id:'warzone', x:330, label:'紛争地帯'},
+  {id:'desert', x:415, label:'砂漠'}, {id:'port', x:510, label:'港'},
+  {id:'station', x:585, label:'駅'},
+];
+// shaft (back-door ladder) from each area down to its station dot
+const MAP_SHAFTS = [ {area:2, st:'jungle'}, {area:1, st:'city'}, {area:5, st:'mideast'},
+  {area:3, st:'warzone'}, {area:4, st:'desert'}, {area:6, st:'port'}, {area:7, st:'station'} ];
+// gate diamonds: on a node's corner, or midway on an edge
+const MAP_GATE_POS = {
+  dash:{node:1, dx:47, dy:-19}, laser:{node:1, dx:47, dy:19}, breaker:{edge:[1,3]},
+  shaft:{node:2, dx:47, dy:19}, road1:{edge:[3,4]}, djump:{node:4, dx:47, dy:-19},
+  wire:{node:5, dx:47, dy:-19}, dive:{node:6, dx:47, dy:19}, airdash:{node:7, dx:47, dy:-19},
+};
+function areaIdAt(pcx, pcy){
+  if(pcy>3000) return 8;
+  if(pcy>=2050) return pcx>=23800? 6: 5;
+  if(pcy>=1150) return pcx>=30000? 7: (pcx<11900? 3: 4);
+  return pcx<-80? 2: 1;
+}
+function areaCleared(s, id){
+  return id===1? !!s.cleared : id===8? !!s.cleared8 : !!s['cleared'+id];
+}
 const PICKUPS = [
   {id:'hp1', x:4660, y:418, taken:false},   // B5 roof
   {id:'hp2', x:2300, y:968, taken:false},   // subway east, near rubble
@@ -1672,7 +1711,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=485';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=486';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -2726,35 +2765,106 @@ function roundRect(x,y,w,h,r){
 
 /* --- map --- */
 function drawMap(s){
-  const cw=mapCv.width, ch=mapCv.height, cellW=cw/ROOM_COLS, cellH=ch/ROOM_ROWS;
-  mctx.fillStyle='#070b14'; mctx.fillRect(0,0,cw,ch);
-  for(let r=0;r<ROOM_ROWS;r++) for(let c=0;c<ROOM_COLS;c++){
-    const seen=s.explored[c+','+r];
-    mctx.fillStyle= seen? (r===3?'#1d2c46':'#22345a') : '#0b111f';
-    mctx.fillRect(c*cellW+1, r*cellH+1, cellW-2, cellH-2);
-    if(seen){ mctx.fillStyle='rgba(255,255,255,0.10)'; mctx.fillRect(c*cellW+1, r*cellH+1, cellW-2, 3); }
+  const cw=mapCv.width, ch=mapCv.height, now=performance.now();
+  const node=id=>MAP_NODES.find(n=>n.id===id);
+  const cur=areaIdAt(s.player.x+P_W/2, s.player.y+28);
+  // backdrop: deep navy gradient + faint dot grid + a soft glow
+  const bg=mctx.createLinearGradient(0,0,0,ch);
+  bg.addColorStop(0,'#0c1526'); bg.addColorStop(1,'#05080f');
+  mctx.fillStyle=bg; mctx.fillRect(0,0,cw,ch);
+  mctx.fillStyle='rgba(160,190,255,0.05)';
+  for(let gx=12; gx<cw; gx+=24) for(let gy=12; gy<ch; gy+=24) mctx.fillRect(gx,gy,2,2);
+  const glow=mctx.createRadialGradient(cw/2,ch/2,40,cw/2,ch/2,340);
+  glow.addColorStop(0,'rgba(80,120,220,0.10)'); glow.addColorStop(1,'rgba(80,120,220,0)');
+  mctx.fillStyle=glow; mctx.fillRect(0,0,cw,ch);
+  const boxW=n=>n.wide? 604: 118, boxH=n=>n.wide? 44: 52;
+  const rr=(x,y,w,h,r)=>{ mctx.beginPath(); mctx.moveTo(x+r,y); mctx.lineTo(x+w-r,y); mctx.arcTo(x+w,y,x+w,y+h,r); mctx.lineTo(x+w,y+h-r); mctx.arcTo(x+w,y+h,x,y+h,r); mctx.lineTo(x,y+r); mctx.arcTo(x,y,x+w,y,r); mctx.closePath(); };
+  // back-door shafts (dashed) from each area to its station dot
+  const stX=id=>MAP_STATIONS.find(t=>t.id===id).x;
+  mctx.save();
+  mctx.strokeStyle='rgba(140,165,210,0.4)'; mctx.lineWidth=1.5; mctx.setLineDash([4,5]);
+  for(const sh of MAP_SHAFTS){
+    const n=node(sh.area), opened=!!s.stations[sh.st];
+    mctx.strokeStyle= opened? 'rgba(125,240,200,0.55)': 'rgba(140,165,210,0.30)';
+    mctx.beginPath(); mctx.moveTo(n.x, n.y+boxH(n)/2); mctx.lineTo(stX(sh.st), 316-22); mctx.stroke();
   }
-  mctx.fillStyle='#8fa5c9'; mctx.font='10px sans-serif';
-  const colOf=x=>(x+MAP_OFF_X)/ROOM_W*cellW, rowOf=y=>y/ROOM_H*cellH;
-  mctx.fillStyle='#7fae7a'; mctx.fillText('AREA 2 — ジャングル', colOf(-2500), rowOf(700)-6);
-  mctx.fillStyle='#8fa5c9'; mctx.fillText('AREA 1 — 都会・夜', colOf(300), rowOf(700)-6);
-  mctx.fillStyle='#d8a05c'; mctx.fillText('AREA 3 — 紛争地帯', colOf(300), rowOf(1780)-6);
-  mctx.fillStyle='#e3cf8f'; mctx.fillText('AREA 4 — 砂漠', colOf(15000), rowOf(1780)-6);
-  mctx.fillStyle='#c9a0d8'; mctx.fillText('AREA 5 — 中東の街並み', colOf(300), rowOf(2620)-6);
-  // gate pins
+  mctx.restore();
+  // walk routes: amber with animated marching ants
+  mctx.save();
+  for(const [a,b] of MAP_EDGES){
+    const A=node(a), B=node(b);
+    mctx.strokeStyle='#8a5f22'; mctx.lineWidth=5;
+    mctx.beginPath(); mctx.moveTo(A.x,A.y); mctx.lineTo(B.x,B.y); mctx.stroke();
+    mctx.strokeStyle='#f2b64f'; mctx.lineWidth=2.5;
+    mctx.beginPath(); mctx.moveTo(A.x,A.y); mctx.lineTo(B.x,B.y); mctx.stroke();
+    mctx.strokeStyle='rgba(255,240,200,0.85)'; mctx.lineWidth=2.5;
+    mctx.setLineDash([2,14]); mctx.lineDashOffset=-now/28;
+    mctx.beginPath(); mctx.moveTo(A.x,A.y); mctx.lineTo(B.x,B.y); mctx.stroke();
+    mctx.setLineDash([]);
+  }
+  mctx.restore();
+  // train line along the station strip
+  mctx.save();
+  for(let i=0;i<MAP_STATIONS.length-1;i++){
+    const a=MAP_STATIONS[i], b=MAP_STATIONS[i+1], lit=s.stations[a.id]&&s.stations[b.id];
+    mctx.strokeStyle= lit? '#37d99a': 'rgba(120,140,180,0.35)'; mctx.lineWidth= lit? 3: 2;
+    mctx.beginPath(); mctx.moveTo(a.x,310); mctx.lineTo(b.x,310); mctx.stroke();
+  }
+  mctx.restore();
+  // area boxes
+  mctx.textAlign='left';
+  for(const n of MAP_NODES){
+    const w=boxW(n), h=boxH(n), x=n.x-w/2, y=n.y-h/2, isCur=n.id===cur, done=areaCleared(s,n.id);
+    mctx.save();
+    if(isCur){ mctx.shadowColor='rgba(125,240,200,0.9)'; mctx.shadowBlur=16+Math.sin(now/240)*6; }
+    mctx.fillStyle='#101a2e';
+    rr(x,y,w,h,9); mctx.fill();
+    mctx.shadowBlur=0;
+    mctx.strokeStyle=n.color; mctx.lineWidth= isCur? 2.6: 1.6;
+    rr(x,y,w,h,9); mctx.stroke();
+    mctx.fillStyle=n.color; mctx.fillRect(x+8,y+5,26,3);
+    mctx.fillStyle='#eaf0ff'; mctx.font='bold 12.5px sans-serif';
+    mctx.fillText(n.icon+' AREA '+n.id, x+10, y+24);
+    mctx.font='bold 13.5px sans-serif';
+    mctx.fillText(n.name, x+10, y+43);
+    if(n.wide){
+      mctx.fillStyle='#8fa5c9'; mctx.font='11px sans-serif'; mctx.textAlign='right';
+      mctx.fillText(done? '全路線開通 ✓': '駅を開通させて路線を広げよう', x+w-12, y+27);
+      mctx.textAlign='left';
+    } else if(done){
+      mctx.save(); mctx.translate(x+w-16,y+13); mctx.rotate(-0.21);
+      mctx.fillStyle='#ffd34d'; mctx.font='bold 12px sans-serif'; mctx.textAlign='center';
+      mctx.fillText('✓', 0, 4); mctx.restore(); mctx.textAlign='left';
+    }
+    if(isCur){
+      const bob=Math.sin(now/300)*3;
+      mctx.fillStyle='#7df0c8'; mctx.font='bold 10px sans-serif'; mctx.textAlign='center';
+      mctx.fillText('▼ 現在地', n.x, y-8+bob); mctx.textAlign='left';
+    }
+    mctx.restore();
+  }
+  // station dots + labels
+  for(const t of MAP_STATIONS){
+    const opened=!!s.stations[t.id];
+    mctx.fillStyle= opened? '#37d99a': '#3c4c6e';
+    mctx.beginPath(); mctx.arc(t.x,310, opened? 5: 4, 0, 7); mctx.fill();
+    mctx.fillStyle= opened? '#bff5dd': '#66779c'; mctx.font='9.5px sans-serif'; mctx.textAlign='center';
+    mctx.fillText(t.label, t.x, 330); mctx.textAlign='left';
+  }
+  // gate diamonds (seen gates only)
   for(const g of GATES){
     if(!s.gatesSeen[g.id]) continue;
-    const st=gateStatus(s,g.id), x=g.col*cellW+cellW/2, y=g.row*cellH+cellH/2;
+    const pos=MAP_GATE_POS[g.id]; if(!pos) continue;
+    let x, y;
+    if(pos.edge){ const A=node(pos.edge[0]), B=node(pos.edge[1]); x=(A.x+B.x)/2; y=(A.y+B.y)/2; }
+    else { const n=node(pos.node); x=n.x+pos.dx; y=n.y+pos.dy; }
+    const st=gateStatus(s,g.id);
     mctx.save(); mctx.translate(x,y); mctx.rotate(Math.PI/4);
     mctx.fillStyle= st==='open'?'#37d99a': st==='future'?'#8b93a7':'#ff4d5e';
     mctx.fillRect(-6,-6,12,12); mctx.restore();
     mctx.fillStyle='#fff'; mctx.font='bold 11px sans-serif'; mctx.textAlign='center';
     mctx.fillText(st==='open'?'✓':'!', x, y+4); mctx.textAlign='left';
   }
-  // player
-  const p=s.player, px=(p.x+P_W/2+MAP_OFF_X)/ROOM_W*cellW, py=(p.y+20)/ROOM_H*cellH;
-  mctx.fillStyle='#7df0c8'; mctx.beginPath(); mctx.arc(px,py,4.4,0,7); mctx.fill();
-  mctx.strokeStyle='rgba(125,240,200,0.6)'; mctx.beginPath(); mctx.arc(px,py,8+Math.sin(performance.now()/240)*2,0,7); mctx.stroke();
   // gate list (DOM)
   const gl=document.getElementById('gate-list'); gl.innerHTML='';
   for(const g of GATES){
@@ -4101,6 +4211,17 @@ function runTests(){
   // T107: diagnostic line format (v0.18.3)
   {
     ok('T107 diag text', diagText({iw:932, ih:430, dpr:3, vw:932, vh:430, vs:1, cw:1398, ch:645, VW:1037, VH:540, SCALE:1.19})==='in 932x430 dpr 3 vv 932x430@1 cv 1398x645 view 1037x540 S 1.19');
+
+  // T108: map diagram data (v0.19.0)
+  {
+    const ids=MAP_NODES.map(n=>n.id).sort((a,b)=>a-b).join(',');
+    ok('T108a map nodes are areas 1..8', ids==='1,2,3,4,5,6,7,8', ids);
+    const valid=new Set(MAP_NODES.map(n=>n.id));
+    ok('T108b edges reference valid areas', MAP_EDGES.every(e=>valid.has(e[0])&&valid.has(e[1])));
+    ok('T108c gate positions cover every gate', GATES.every(g=>!!MAP_GATE_POS[g.id]));
+    ok('T108d shafts and stations are 7 each', MAP_SHAFTS.length===7 && MAP_STATIONS.length===7);
+    ok('T108e areaIdAt spot checks', areaIdAt(133,616)===1 && areaIdAt(-1500,600)===2 && areaIdAt(6000,1750)===3 && areaIdAt(15000,1750)===4 && areaIdAt(8000,2400)===5 && areaIdAt(26000,2400)===6 && areaIdAt(38000,1450)===7 && areaIdAt(44000,3300)===8);
+  }
   }
   // T80: swimming into the sunken hold reaches the max-HP cache
   {
@@ -4371,7 +4492,7 @@ function runTests(){
 const __host = (typeof window!=='undefined') ? window : globalThis;
 __host.__RL = { createState, stepWorld, stepPlayer, playerShoot, playerCovered, gateStatus,
   serialize, applySave, runTests, applyPadInput, ENEMY_DEFS, LADDERS, DASH_ITEM, WALL_ITEM, LISTENING_POST,
-  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, gradeCharPixel, gradeCharPixels, shadowGroundY, fitView, weaponChipText, diagText, rgbToHsv, groundFracFromRows, agentScaleK, duckSquash, latchWater, SNIPER_FRAMES, sniperFrameFor };
+  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, gradeCharPixel, gradeCharPixels, shadowGroundY, fitView, weaponChipText, diagText, MAP_NODES, MAP_EDGES, MAP_STATIONS, MAP_SHAFTS, MAP_GATE_POS, areaIdAt, areaCleared, rgbToHsv, groundFracFromRows, agentScaleK, duckSquash, latchWater, SNIPER_FRAMES, sniperFrameFor };
 if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
