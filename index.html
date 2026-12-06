@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.18.4)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.18.5)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -32,9 +32,6 @@
   .chip.area   { color:#9fb4d8; border-color:transparent; background:rgba(10,14,24,.45); }
   #btn-map { pointer-events:auto; cursor:pointer; height:40px; min-width:120px; text-align:left;
     padding:0 12px; font-size:13px; letter-spacing:1px; }
-  #diag { position:absolute; top:2px; left:50%; transform:translateX(-50%); z-index:7;
-    font:10px/1.5 ui-monospace,Menlo,monospace; color:rgba(200,220,255,.8);
-    background:rgba(5,8,16,.45); padding:1px 6px; border-radius:4px; pointer-events:none; white-space:nowrap; }
   #toast { position:absolute; top:64px; left:50%; transform:translateX(-50%); z-index:6;
     background:rgba(8,12,22,.85); border:1px solid #54628a; border-radius:6px; padding:8px 18px;
     font-size:15px; letter-spacing:1px; white-space:nowrap; opacity:0; transition:opacity .25s; pointer-events:none; }
@@ -71,8 +68,10 @@
     background:#182136; border:1px solid #46506b; border-radius:6px; cursor:pointer; }
   .btn:hover { background:#1f2c4a; }
   .btn.danger { color:#ff9aa5; border-color:#6e3540; }
-  .gate-row { display:block; width:100%; height:48px; margin-top:8px; padding:0 14px; line-height:48px;
-    text-align:left; white-space:nowrap; overflow:hidden; font-size:14px; letter-spacing:1px;
+  #map-wrap .panel { width:min(680px,97vw); }
+  #gate-list { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
+  .gate-row { display:block; width:auto; height:48px; margin-top:0; padding:0 10px; line-height:48px;
+    text-align:left; white-space:nowrap; overflow:hidden; font-size:13px; letter-spacing:1px;
     background:#101828; border:1px solid #39445f; border-radius:6px; color:#c8d3e8; }
   .gate-row .st-locked { color:#ff8089; float:right; }
   .gate-row .st-open   { color:#7df0c8; float:right; }
@@ -122,7 +121,6 @@
       <button class="chip" id="btn-bgm">🎵 BGM</button>
     </div>
   </div>
-  <div id="diag"></div>
   <div id="toast"></div>
 
   <div id="pad">
@@ -168,7 +166,7 @@
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button>
     <button class="btn" id="btn-resume">▶ つづける</button></div>
-    <div id="version">prototype v0.18.4</div>
+    <div id="version">prototype v0.18.5</div>
   </div>
 
   <pre id="testout"></pre>
@@ -183,7 +181,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.18.4
+   REDLINE AGENT — Backtrack Protocol  prototype v0.18.5
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -1674,7 +1672,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=484';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=485';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -3077,7 +3075,6 @@ function frame(now){
   // viewport watchdog (v0.18.1): some WebViews miss the resize event on
   // rotation, which left the zoomed portrait fit on a landscape screen.
   if(innerWidth!==lastVpW || innerHeight!==lastVpH){ lastVpW=innerWidth; lastVpH=innerHeight; resize(); }
-  if(((diagTick++)&15)===0){ const vv=window.visualViewport, dt=diagText({iw:innerWidth, ih:innerHeight, dpr:Math.round((window.devicePixelRatio||1)*100)/100, vw:vv?Math.round(vv.width):-1, vh:vv?Math.round(vv.height):-1, vs:vv?Math.round(vv.scale*100)/100:-1, cw:cv.width, ch:cv.height, VW, VH, SCALE}); if(dt!==lastDiag){ lastDiag=dt; $('diag').textContent=dt; } }
   let dt=(now-lastT)/1000; lastT=now;
   if(dt>0.05) dt=0.05;
   bgmUpdate();
@@ -3182,7 +3179,7 @@ function frame(now){
     if(lk.style.display!==wantDisp) lk.style.display=wantDisp;
     lk.classList.toggle('active', !!(showLock && S.player.aimLock));
   }
-  if(started){ try{ drawWorld(S, dt); }catch(e){ ctx.setTransform(1,0,0,1,0,0); const dm=$('diag'); if(dm) dm.textContent='ERR: '+e.message; } }
+  if(started){ try{ drawWorld(S, dt); }catch(e){ ctx.setTransform(1,0,0,1,0,0); toast('描画エラー: '+e.message, 4000); } }
   if(mapOpen) drawMap(S);
 }
 requestAnimationFrame(frame);
