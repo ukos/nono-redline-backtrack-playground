@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.17.1)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.18.0)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -164,7 +164,7 @@
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button>
     <button class="btn" id="btn-resume">▶ つづける</button></div>
-    <div id="version">prototype v0.17.1</div>
+    <div id="version">prototype v0.18.0</div>
   </div>
 
   <pre id="testout"></pre>
@@ -179,7 +179,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.17.1
+   REDLINE AGENT — Backtrack Protocol  prototype v0.18.0
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -484,6 +484,48 @@ function correctSuitPixels(buf){
     }
   }
   return delta;
+}
+// ambient grade (v0.18.0, option B chosen by the user): cool the
+// character art toward the night scene so it sits in the painterly
+// backdrops — slight desaturation, a cool multiply, and an ambient
+// blue mixed in proportion to each channel (blacks stay black).
+function gradeCharPixel(r, g, b){
+  const gray=(r+g+b)/3, d=0.10;
+  let R=r*(1-d)+gray*d, G=g*(1-d)+gray*d, B=b*(1-d)+gray*d;
+  R*=0.94; G*=0.98; B*=1.05;
+  const m=0.13;
+  const oR=R*(1-m) + 24*m*(R/255)*2.2;
+  const oG=G*(1-m) + 32*m*(G/255)*2.2;
+  const oB=B*(1-m) + 56*m*(B/255)*2.2;
+  return [Math.min(255,oR), Math.min(255,oG), Math.min(255,oB)];
+}
+function gradeCharPixels(buf){
+  for(let i=0;i<buf.length;i+=4){
+    if(buf[i+3]<=10) continue;
+    const o=gradeCharPixel(buf[i], buf[i+1], buf[i+2]);
+    buf[i]=o[0]; buf[i+1]=o[1]; buf[i+2]=o[2];
+  }
+  return 1;
+}
+// the floor a contact shadow lands on: the highest solid top at or
+// below the feet (within 280px) under the given x-span; null if none.
+function shadowGroundY(x0, x1, feetY){
+  let best=null;
+  for(const sd of SOLIDS){
+    if(sd.x < x1 && sd.x+sd.w > x0 && sd.y >= feetY-2 && sd.y <= feetY+280){
+      if(best===null || sd.y < best) best=sd.y;
+    }
+  }
+  return best;
+}
+function drawContactShadow(cx, gy, w, alpha){
+  if(alpha<=0.01) return;
+  ctx.save();
+  ctx.fillStyle='rgba(0,0,0,'+alpha.toFixed(3)+')';
+  ctx.beginPath(); ctx.ellipse(cx, gy-2, w/2, Math.max(2, w*0.16), 0, 0, 7); ctx.fill();
+  ctx.fillStyle='rgba(0,0,0,'+(alpha*0.7).toFixed(3)+')';
+  ctx.beginPath(); ctx.ellipse(cx, gy-2, w*0.28, Math.max(1.2, w*0.09), 0, 0, 7); ctx.fill();
+  ctx.restore();
 }
 function groundFracFromRows(rows){
   const h=rows.length; if(!h) return 0;
@@ -1591,7 +1633,8 @@ const IMG={};
 function loadArt(key, src){
   const rec={img:new Image(), ok:false};
   rec.img.onload =()=>{
-    if(key.indexOf('rei')===0){
+    const isChar = key.indexOf('rei')===0 || key.indexOf('agent')===0 || key.indexOf('sniper')===0;
+    if(isChar){
       try{
         const im=rec.img, cv=document.createElement('canvas');
         cv.width=im.naturalWidth; cv.height=im.naturalHeight;
@@ -1599,7 +1642,10 @@ function loadArt(key, src){
         const cx2=cv.getContext('2d');
         cx2.drawImage(im,0,0);
         const id=cx2.getImageData(0,0,cv.width,cv.height);
-        if(correctSuitPixels(id.data)){ cx2.putImageData(id,0,0); rec.img=cv; }
+        let changed=false;
+        if(key.indexOf('rei')===0 && correctSuitPixels(id.data)) changed=true;
+        if(gradeCharPixels(id.data)) changed=true;
+        if(changed){ cx2.putImageData(id,0,0); rec.img=cv; }
       }catch(e){ /* keep the original image */ }
     }
     rec.ok=true;
@@ -1607,7 +1653,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=471';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=480';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -1735,6 +1781,13 @@ function drawSquall(dt){
 /* --- character drawing --- */
 function drawRei(p){
   const feet=p.y+pH(p), cx=p.x+P_W/2;
+  if(!p.inWater){
+    const gy = p.onGround? feet : shadowGroundY(p.x, p.x+P_W, feet);
+    if(gy!==null && gy!==undefined){
+      const hgt = Math.max(0, gy-feet);
+      drawContactShadow(cx, gy, (p.prone? 64 : p.crouch? 44 : 38) * Math.max(0.55, 1 - hgt/500), 0.42 * Math.max(0, 1 - hgt/280));
+    }
+  }
   if(IMG.rei.ok){
     if(p.wallSliding && !p.onGround && IMG['rei-wall'].ok){
       // wall-slide pose (drawH 122): the art faces RIGHT with its
@@ -1964,6 +2017,7 @@ function deathGroundFrac(rec){
 }
 function drawAgent(e){
   const er=enemyRect(e), cx=er.x+13, feet=e.floorY;
+  drawContactShadow(cx, feet, (!e.alive? 56 : e.type==='heavy'? 46 : 34), 0.40);
   const K = agentScaleK(e); // heavy bigger; the runner's size never changes with state
   const sq = duckSquash(e); // a ducking runner squashes vertically (a crouch), he does not shrink
   const drawA=(rec,h,anch)=>{ if(sq<1){ ctx.save(); ctx.translate(cx,feet); ctx.scale(1,sq); ctx.translate(-cx,-feet); drawArt(rec,cx,feet,h,e.dir>0,anch); ctx.restore(); } else drawArt(rec,cx,feet,h,e.dir>0,anch); };
@@ -2018,6 +2072,7 @@ function drawSniper(e){
   const er=enemyRect(e), cx=er.x+13, feet=e.floorY;
   // a dead sniper has no death art — he fades out in place over 0.5s
   const fade = e.alive ? 1 : Math.max(0, 1-(e.deathT||0)/0.5);
+  drawContactShadow(cx, feet, 40, 0.40*fade);
   // crouched fan art (user spec 2026-12-06): the frame whose barrel
   // depression is nearest the laser's actual angle is drawn, flipped
   // when he aims right; the laser starts at that frame's muzzle.
@@ -3977,6 +4032,22 @@ function runTests(){
     const ht = AIRDASH_META.tuck.headPx * AIRDASH_META.tuck.k;
     ok('T102 air-dash head-normalized scale', hl >= 14 && hl <= 16 && ht >= 14 && ht <= 16);
   }
+  // T103: ambient grade (v0.18.0): white cools to ~(215,226,250),
+  // black stays black, a saturated blue gets darker and cooler.
+  {
+    const w=gradeCharPixel(255,255,255), k=gradeCharPixel(0,0,0), bl=gradeCharPixel(30,80,160);
+    ok('T103 ambient grade cools characters',
+      Math.abs(w[0]-215)<=4 && Math.abs(w[1]-226)<=4 && Math.abs(w[2]-250)<=5 &&
+      k[0]===0 && k[1]===0 && k[2]===0 &&
+      bl[2]>bl[0] && (bl[0]+bl[1]+bl[2]) < (30+80+160));
+  }
+  // T104: contact-shadow ground finder (v0.18.0)
+  {
+    ok('T104 shadow ground finder',
+      shadowGroundY(25250, 25276, 2100) === 2380 &&
+      shadowGroundY(30000, 30026, 2000) === null &&
+      shadowGroundY(30000, 30026, 2700) === 2900);
+  }
   // T80: swimming into the sunken hold reaches the max-HP cache
   {
     const s=createState(); const p=s.player; s.dive=true;
@@ -4246,7 +4317,7 @@ function runTests(){
 const __host = (typeof window!=='undefined') ? window : globalThis;
 __host.__RL = { createState, stepWorld, stepPlayer, playerShoot, playerCovered, gateStatus,
   serialize, applySave, runTests, applyPadInput, ENEMY_DEFS, LADDERS, DASH_ITEM, WALL_ITEM, LISTENING_POST,
-  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, rgbToHsv, groundFracFromRows, agentScaleK, duckSquash, latchWater, SNIPER_FRAMES, sniperFrameFor };
+  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, gradeCharPixel, gradeCharPixels, shadowGroundY, rgbToHsv, groundFracFromRows, agentScaleK, duckSquash, latchWater, SNIPER_FRAMES, sniperFrameFor };
 if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
