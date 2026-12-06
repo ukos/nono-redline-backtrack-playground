@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.16.2)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.17.0)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -164,7 +164,7 @@
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button>
     <button class="btn" id="btn-resume">▶ つづける</button></div>
-    <div id="version">prototype v0.16.2</div>
+    <div id="version">prototype v0.17.0</div>
   </div>
 
   <pre id="testout"></pre>
@@ -179,7 +179,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.16.2
+   REDLINE AGENT — Backtrack Protocol  prototype v0.17.0
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -496,11 +496,11 @@ function groundFracFromRows(rows){
 function agentScaleK(e){ return e.type==='heavy'? 1.3 : (e.type==='runner'? 0.95 : 1); }
 function duckSquash(e){ return (e.alive && e.type==='runner' && e.ducking)? 0.82 : 1; }
 const SNIPER_FRAMES = [
-  {key:'sniper-level', dep:0,  cw:792, ch:472, bodyH:460, anchorX:560.2, bodyBot:465, muzX:6, muzY:95.8},
-  {key:'sniper-fan-0', dep:10, cw:798, ch:476, bodyH:466, anchorX:572.8, bodyBot:469, muzX:6, muzY:246.3},
-  {key:'sniper-fan-1', dep:36, cw:776, ch:438, bodyH:415, anchorX:583.1, bodyBot:420, muzX:6, muzY:412.6},
-  {key:'sniper-fan-2', dep:47, cw:688, ch:466, bodyH:460, anchorX:486.6, bodyBot:459, muzX:6, muzY:401.6},
-  {key:'sniper-fan-3', dep:54, cw:700, ch:524, bodyH:512, anchorX:500.4, bodyBot:517, muzX:6, muzY:473.1},
+  {key:'sniper-level', dep:0,  cw:792, ch:472, bodyH:460, headPx:95,  k:0.174, anchorX:560.2, bodyBot:465, muzX:6, muzY:95.8},
+  {key:'sniper-fan-0', dep:10, cw:798, ch:476, bodyH:466, headPx:112, k:0.147, anchorX:572.8, bodyBot:469, muzX:6, muzY:246.3},
+  {key:'sniper-fan-1', dep:36, cw:776, ch:438, bodyH:415, headPx:118, k:0.140, anchorX:583.1, bodyBot:420, muzX:6, muzY:412.6},
+  {key:'sniper-fan-2', dep:47, cw:688, ch:466, bodyH:460, headPx:127, k:0.130, anchorX:486.6, bodyBot:459, muzX:6, muzY:401.6},
+  {key:'sniper-fan-3', dep:54, cw:700, ch:524, bodyH:512, headPx:152, k:0.109, anchorX:500.4, bodyBot:517, muzX:6, muzY:473.1},
 ];
 function sniperFrameFor(dep){
   let best=SNIPER_FRAMES[0], bd=1e9;
@@ -1599,7 +1599,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=462';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=470';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -1654,6 +1654,8 @@ loadArt('rei-knife-thrust','assets/rei-knife-thrust.png');
 // the aim stance keeps it in hand. Air dash set (Area 7).
 loadArt('rei-swim2-a','assets/rei-swim2-a.png');
 loadArt('rei-swim2-b','assets/rei-swim2-b.png');
+loadArt('rei-swim2-c','assets/rei-swim2-c.png');
+loadArt('rei-swim2-d','assets/rei-swim2-d.png');
 loadArt('rei-swim-aim-a','assets/rei-swim-aim-a.png');
 loadArt('rei-swim-aim-b','assets/rei-swim-aim-b.png');
 loadArt('rei-airdash-tuck','assets/rei-airdash-tuck.png');
@@ -1758,7 +1760,7 @@ function drawRei(p){
     // walk > standing. Climb/air/crouch use dedicated pose art
     // (measured meta); each falls back to the standing pose (crouch then
     // keeps its 0.78 squash) when its art failed to load.
-    if(p.inWater && IMG['rei-swim2-a'].ok && IMG['rei-swim2-b'].ok && IMG['rei-swim-aim-a'].ok){
+    if(p.inWater && IMG['rei-swim2-a'].ok && IMG['rei-swim2-b'].ok && IMG['rei-swim2-c'].ok && IMG['rei-swim2-d'].ok && IMG['rei-swim-aim-a'].ok){
       // swimming (Area 6): moving = the back-slung crawl cycle, drawn
       // centered on the box at the shared body-axis anchor; nearly still
       // = the treading aim stance (feet-anchored pair, heights differ
@@ -1768,9 +1770,14 @@ function drawRei(p){
       ctx.save(); ctx.translate(cx, p.y+pH(p)/2); ctx.scale(p.face,1);
       if(p.invulnT>0 && Math.floor(p.invulnT*14)%2===0) ctx.globalAlpha=0.35;
       if(movingS){
-        const recS = IMG['rei-swim2-'+(Math.floor(p.swimT*2.2)%2? 'b':'a')];
-        const WS=119.7, HS=WS*recS.img.naturalHeight/recS.img.naturalWidth;
-        ctx.drawImage(recS.img, -0.51*WS, -0.60*HS, WS, HS);
+        // 4-phase crawl cycle (v0.17.0, user report: the old 2-frame
+        // pair read as a still). All four frames share one canvas
+        // (1240x640, body extent normalized, centroid-aligned), so the
+        // body stays put and only the stroke moves. WS draws the body
+        // extent (frac 0.806 of the canvas) at ~118 game px.
+        const recS = IMG['rei-swim2-'+'abcd'[Math.floor(p.swimT*3.2)%4]];
+        const WS=146.4, HS=WS*640/1240;
+        ctx.drawImage(recS.img, -0.396*WS, -0.440*HS, WS, HS);
       } else {
         const aimB = Math.floor(p.swimT*0.8)%2===1 && IMG['rei-swim-aim-b'].ok;
         const recS = aimB? IMG['rei-swim-aim-b'] : IMG['rei-swim-aim-a'];
@@ -2008,10 +2015,10 @@ function drawSniper(e){
   const tx = (e.laserX!==undefined && e.laserX!==null) ? e.laserX : cx-100;
   const ty = (e.laserY!==undefined && e.laserY!==null) ? e.laserY : feet;
   const aimRight = tx > cx;
-  const dep = Math.max(0, Math.atan2(ty-(feet-62), Math.max(1, Math.abs(tx-cx))) * 180/Math.PI);
+  const dep = Math.max(0, Math.atan2(ty-(feet-50), Math.max(1, Math.abs(tx-cx))) * 180/Math.PI);
   const fr = sniperFrameFor(dep), rec = IMG[fr.key];
   if(rec && rec.ok){
-    const k = 100/fr.bodyH, W = fr.cw*k, H = fr.ch*k;
+    const k = fr.k, W = fr.cw*k, H = fr.ch*k;   // head-normalized scale (v0.17.0): bodyH normalization inflated the crouched figure
     ctx.save(); ctx.globalAlpha=fade; ctx.translate(cx, feet); if(aimRight) ctx.scale(-1,1);
     ctx.drawImage(rec.img, -fr.anchorX*k, -fr.bodyBot*k, W, H);
     ctx.restore();
@@ -3919,6 +3926,19 @@ function runTests(){
     ok('T79 surface clamp without dive gear, basin floor with it',
        noD.maxFeet<=2440+16+P_H+8 && withD.maxFeet>=2898 && withD.onGround,
        'noDive maxFeet='+Math.round(noD.maxFeet)+' dive maxFeet='+Math.round(withD.maxFeet)+' grounded='+withD.onGround);
+  }
+  // T100: sniper scale is head-normalized (v0.17.0): every fan frame
+  // draws the helmet head at the agent's head size (~16.5 game px) and
+  // the crouched body below a standing figure's height.
+  {
+    let okA = true, okB = true;
+    for(const f of SNIPER_FRAMES){
+      const head = f.headPx * f.k;
+      if(head < 15.5 || head > 17.5) okA = false;
+      const body = f.bodyH * f.k;
+      if(body < 50 || body > 85) okB = false;
+    }
+    ok('T100 sniper head-normalized scale', okA && okB);
   }
   // T80: swimming into the sunken hold reaches the max-HP cache
   {
