@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.23.0)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.24.0)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -166,7 +166,7 @@
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button>
     <button class="btn" id="btn-resume">▶ つづける</button></div>
-    <div id="version">prototype v0.23.0</div>
+    <div id="version">prototype v0.24.0</div>
   </div>
 
   <pre id="testout"></pre>
@@ -181,15 +181,15 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.23.0
+   REDLINE AGENT — Backtrack Protocol  prototype v0.24.0
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
    ===================================================================== */
 
 /* ---------------- World data ---------------- */
-const WORLD_W = 56200, WORLD_H = 3560, WORLD_MIN_X = -2640;
-const ROOM_W = 480, ROOM_H = 270, ROOM_COLS = 123, ROOM_ROWS = 14, MAP_OFF_X = 2640;
+const WORLD_W = 64800, WORLD_H = 3560, WORLD_MIN_X = -2640;
+const ROOM_W = 480, ROOM_H = 270, ROOM_COLS = 141, ROOM_ROWS = 14, MAP_OFF_X = 2640;
 const SAVE_KEY = 'redline-backtrack-save-v1';
 
 // Solid slabs: roofs, grounds, walls. {x,y,w,h}
@@ -230,7 +230,7 @@ const SOLIDS = [
   {x:3350, y:420, w:700, h:26},           // B4 (sniper perch)
   {x:4400, y:460, w:500, h:26},           // B5
   // world edge walls
-  {x:-2680, y:0, w:40, h:3560}, {x:12400, y:0, w:40, h:1080}, {x:56200, y:0, w:40, h:3560},   // east edge moved in v0.23.0 (Area 11)
+  {x:-2680, y:0, w:40, h:3560}, {x:12400, y:0, w:40, h:1080}, {x:64800, y:0, w:40, h:3560},   // east edge moved in v0.24.0 (Area 12)
   // Area 10 (jungle comms facility, escort arc): a stairwell room west of
   // the gear cave at cave level, a ladder shaft, and the facility below
   {x:-2100, y:790, w:370, h:40},                        // stairwell room ceiling
@@ -244,6 +244,15 @@ const SOLIDS = [
   {x:45200, y:2380, w:11000, h:600},                    // forecourt ground (top 2380)
   {x:47800, y:2060, w:60, h:180}, {x:51040, y:2060, w:60, h:180}, {x:47600, y:2020, w:3500, h:40},   // exit hall lintel walls (doorways open below) + roof
   {x:53100, y:1960, w:250, h:180}, {x:53200, y:2140, w:50, h:240, crack:'ecb_gate'},                 // vehicle gate lintel + shutter crack
+  // Area 12 (space-elevator construction zone, escort arc): yard, scaffold
+  // platforms and the top deck. The lift platform is LIFT_SOLID (below).
+  {x:56200, y:2380, w:8600, h:600},                     // construction yard (top 2380)
+  {x:60400, y:2050, w:1000, h:26}, {x:61430, y:2050, w:870, h:26},   // scaffold L1 (well @61400)
+  {x:60400, y:1720, w:400, h:26}, {x:60830, y:1720, w:1470, h:26},   // scaffold L2 (well @60800)
+  {x:60400, y:1390, w:1000, h:26}, {x:61430, y:1390, w:870, h:26},   // scaffold L3 (well @61400)
+  {x:60400, y:1060, w:400, h:26}, {x:60830, y:1060, w:1470, h:26},   // scaffold L4 (well @60800)
+  {x:60060, y:730, w:740, h:26},                        // lift landing (east of the shaft)
+  {x:60800, y:730, w:600, h:26}, {x:61430, y:730, w:3370, h:26},   // top deck (gap = the ladder well)
   // Area 9 (central bank back streets, escort arc): service corridor under
   // the street east of the vault, a ladder shaft, and the back street above
   {x:3260, y:1010, w:2020, h:70},                       // corridor floor
@@ -344,6 +353,7 @@ const PLATFORMS = [
   // Area 8 shaft hatch covers: flush one-way lids — runners cross,
   // climbers pass through (same pattern as the Area 5 shaft hatches)
   {x:850, y:1780, w:36}, {x:850, y:2680, w:36},
+  {x:61400, y:2050, w:30}, {x:60800, y:1720, w:30}, {x:61400, y:1390, w:30}, {x:60800, y:1060, w:30}, {x:61400, y:730, w:30},   // Area 12 ladder-well hatch covers
   {x:8295, y:2680, w:40}, {x:10195, y:1780, w:40}, {x:10195, y:2680, w:40},
   {x:14495, y:1780, w:40}, {x:25395, y:2380, w:40}, {x:44949, y:1500, w:42},
 ];
@@ -363,6 +373,7 @@ const LADDERS = [
   {x:4822, y:460, w:30, h:240},   // street -> B5 roof
   {x:4945, y:700, w:30, h:310},   // bank shaft: back street -> service corridor (Area 9)
   {x:-1845, y:1010, w:30, h:490},   // comms facility shaft: stairwell room -> facility floor (Area 10)
+  {x:61400, y:2050, w:30, h:330}, {x:60800, y:1720, w:30, h:330}, {x:61400, y:1390, w:30, h:330}, {x:60800, y:1060, w:30, h:330}, {x:61400, y:730, w:30, h:330},   // Area 12 scaffold ladders (alternating x: stacked same-x ladders confuse the grab check)
   {x:660,  y:2320, w:30, h:360, exitX:724},   // Area 5 street -> entry roof (the way back up)
   {x:960,  y:1780, w:30, h:540},   // Area 3 ground -> Area 5 entry roof
   {x:11660, y:1780, w:30, h:900},   // Area 5 street -> Area 3 east ground
@@ -407,7 +418,9 @@ const PROPS = [
   {x:43000, y:3372, w:64, h:68}, {x:43600, y:3372, w:64, h:68}, {x:44200, y:3372, w:64, h:68},
   {x:12000, y:3380, w:90, h:60}, {x:30000, y:3380, w:90, h:60},
 ];
-const ALL_SOLIDS = SOLIDS.concat(CARS, PROPS);
+const LIFT_SOLID = {x:59760, y:2380, w:300, h:24, lift:true};   // Area 12 construction lift (top = state.liftY)
+const LIFT_SWITCHES = [ {x:59400, y:2324, w:120, h:56, stop:2380}, {x:60200, y:674, w:120, h:56, stop:730} ];
+const ALL_SOLIDS = SOLIDS.concat(CARS, PROPS, [LIFT_SOLID]);
 // Crack blocks live inside SOLIDS (so every collision / LOS / raycast path
 // sees them with zero special cases). Breaking one zeroes its rect in
 // place; the original rect is kept here for the draw pass and tests.
@@ -435,6 +448,7 @@ const SAFEHOUSES = [ SAFEHOUSE,
   {x:3400, y:954, w:170, h:56},   // Area 9: bank caretaker room (corridor)
   {x:-1900, y:1444, w:170, h:56},   // Area 10: facility duty room
   {x:46200, y:2324, w:170, h:56},   // Area 11: guard room (forecourt)
+  {x:63000, y:674, w:170, h:56},   // Area 12: construction office (top deck)
   {x:6600, y:1724, w:170, h:56},   // Area 3, west of the heavy arena
   {x:14500, y:1724, w:170, h:56},   // Area 4, west of the watchtower
   {x:8000, y:2264, w:170, h:56},   // Area 5, far roofs across the chasm
@@ -690,6 +704,12 @@ const ENEMY_DEFS = [
   {id:'t3', type:'tracker', x:50500, minX:48800, maxX:51800, floorY:2380, hp:2},
   {id:'L7', type:'launcher', x:54500, minX:53800, maxX:55200, floorY:2380, hp:2},
   {id:'t4', type:'tracker', x:55500, minX:54800, maxX:56000, floorY:2380, hp:2},
+  // Area 12 (escort arc): the construction zone — trackers + scaffold snipers
+  {id:'t5', type:'tracker', x:58000, minX:57000, maxX:59200, floorY:2380, hp:2},
+  {id:'s10', type:'sniper', x:62100, floorY:1720, zone:{x0:60500, x1:63500, levelY:1720}},
+  {id:'t6', type:'tracker', x:61200, minX:60700, maxX:61400, floorY:1390, hp:2},
+  {id:'s11', type:'sniper', x:62100, floorY:1060, zone:{x0:60500, x1:63500, levelY:1060}},
+  {id:'t7', type:'tracker', x:63500, minX:62600, maxX:64600, floorY:730, hp:2},
 ];
 const GATES = [
   {id:'dash',    name:'⚡ ダッシュゲート（長い溝）', col:10, row:2, need:'DASH'},
@@ -721,6 +741,8 @@ const ESCORT = {
        gates:[ null, null, null ] },
   11: { waits:[ {x:45400, floorY:1500}, {x:47300, floorY:2380}, {x:51500, floorY:2380}, {x:54800, floorY:2380} ],
        gates:[ null, null, 'ecb_gate' ] },
+  12: { waits:[ {x:56500, floorY:2380}, {x:60150, floorY:2380}, {x:61500, floorY:730}, {x:64400, floorY:730} ],
+       gates:[ null, null, null ], liftSeg:1, liftX:59910 },
 };
 /* ---- Tracker AI (design step 2): a hand-written teacher rule, distilled
    into a small MLP whose weights ship as a fixed cartridge. The net only
@@ -793,6 +815,7 @@ function trackerTryCall(s, e){
   return true;
 }
 function escortAreaAt(pcx, pcy){
+  if(pcx>56300 && pcy>=2050) return 12;
   if(pcx>45300 && pcy>=2050) return 11;
   if(pcx>-2660 && pcx<-1650 && pcy>800 && pcy<1600) return 10;
   if(pcx>3260 && pcx<12400 && pcy<1450) return 9;
@@ -809,6 +832,15 @@ function secondCanAdvance(s){
   const sc=s.second, def=ESCORT[sc.area];
   if(!def || sc.down || sc.state!=='wait') return false;
   const next=def.waits[sc.wait+1]; if(!next) return false;
+  if(def.liftSeg===sc.wait){
+    if(s.liftY<2380) return false;   // the lift must be down for him to board
+    for(const e of s.enemies){       // and the deck landing must be safe
+      if(!e.alive) continue;
+      const er=enemyRect(e), ecx=er.x+13, ecy=er.y+er.h/2;
+      if(ecx>59900 && ecx<62200 && Math.abs(ecy-702)<220) return false;
+    }
+    return true;
+  }
   const gate=def.gates[sc.wait];
   if(gate && !crackBroken(gate)) return false;
   const x0=Math.min(sc.x, next.x)-120, x1=Math.max(sc.x, next.x)+120;
@@ -831,7 +863,7 @@ function stepSecond(s, dt){
   // activation: Rei enters an escort area whose turn has come (9 -> 10 -> 11)
   if(sc.state==='idle' || sc.state==='done'){
     const area=escortAreaAt(p.x+P_W/2, p.y+28);
-    const orderOk = area===9 || (area===10 && s.cleared9) || (area===11 && s.cleared10);
+    const orderOk = area===9 || (area===10 && s.cleared9) || (area===11 && s.cleared10) || (area===12 && s.cleared11);
     if(area && area!==sc.area || (area && sc.state==='idle' && orderOk)){
       if(orderOk && !s['cleared'+area]){
         sc.area=area;
@@ -850,7 +882,22 @@ function stepSecond(s, dt){
     return;
   }
   // state 'run': head for waits[wait+1]
-  const T=def.waits[sc.wait+1];
+  let T=def.waits[sc.wait+1];
+  if(def.liftSeg===sc.wait){
+    // the lift ride: walk to the platform centre, ride, step off at the top
+    if(sc.mode==='onLift'){
+      sc.x=def.liftX-13; sc.y=s.liftY-56;
+      if(s.liftY<=730){ sc.mode='walk'; sc.boarding=false; }   // arrived: walk off toward the next wait
+      else return;
+    } else if(s.liftY>2000){
+      // boarding happens only at the bottom stop; at the top he simply
+      // walks off toward the real target (T stays waits[wait+1])
+      if(Math.abs((sc.x+13)-def.liftX)<=10 && Math.abs((sc.y+56)-s.liftY)<4){
+        sc.mode='onLift'; sc.boarding=false; sc.x=def.liftX-13; sc.y=s.liftY-56; return;
+      }
+      T={x:def.liftX-13, floorY:2380}; sc.boarding=true;   // the platform centre is the target
+    }
+  }
   if(!T){ sc.state='done'; return; }
   const targetFloorY=T.floorY;
   if(sc.mode==='walk'){
@@ -879,7 +926,7 @@ function stepSecond(s, dt){
     }
   } else {
     const dx=T.x-sc.x;
-    if(Math.abs(dx)<9 && sc.onGround && Math.abs((sc.y+56)-targetFloorY)<8){
+    if(Math.abs(dx)<9 && sc.onGround && Math.abs((sc.y+56)-targetFloorY)<8 && !sc.boarding){
       sc.wait++; sc.vx=0;
       if(!s.secondWaits) s.secondWaits={};
       s.secondWaits[sc.area]=sc.wait;
@@ -917,9 +964,10 @@ const MAP_NODES = [
   {id:9, x:368, y:152, icon:'🏦', name:'中央銀行・裏通り', color:'#b8cf9a'},
   {id:10, x:78, y:150, icon:'📡', name:'ジャングル通信施設', color:'#8fd8b0'},
   {id:11, x:452, y:150, icon:'🏛', name:'欧州中央銀行・地上出口', color:'#d8c98f'},
+  {id:12, x:580, y:238, icon:'🏗', name:'宇宙エレベーター建設区', color:'#c9a86a'},
   {id:8, x:320, y:316, icon:'🚉', name:'駅・地下通路',   color:'#a8b8d8', wide:true},
 ];
-const MAP_EDGES = [ [2,1],[1,3],[3,4],[3,5],[4,6],[6,7],[1,9],[2,10],[7,11] ]; // walk routes
+const MAP_EDGES = [ [2,1],[1,3],[3,4],[3,5],[4,6],[6,7],[1,9],[2,10],[7,11],[11,12] ]; // walk routes
 // station dots on the Area 8 strip, west to east (geographic order)
 const MAP_STATIONS = [
   {id:'jungle', x:200, label:'ジャングル'}, {id:'city', x:270, label:'都会'},
@@ -939,6 +987,7 @@ const MAP_GATE_POS = {
   post_door:{edge:[2,10]}, ecb_gate:{node:11, dx:-47, dy:-19}, tower_e:{edge:[7,11]},
 };
 function areaIdAt(pcx, pcy){
+  if((pcx>56300 && pcy>=2050) || (pcx>=59500 && pcy<2050)) return 12;
   if(pcx>45300 && pcy>=2050) return 11;
   if(pcx>-2660 && pcx<-1650 && pcy>800 && pcy<1600) return 10;
   if(pcx>3260 && pcx<12400 && pcy<1450) return 9;
@@ -962,6 +1011,7 @@ const PICKUPS = [
   {id:'hp6', x:44830, y:2338, taken:false},                   // far shore (Area 7 below; moved west out of the shaft pillar in v0.17.1)
   {id:'hp7', x:9000, y:658, taken:false},                     // Area 9 back street
   {id:'hp8', x:50000, y:2338, taken:false},                   // Area 11 exit hall
+  {id:'hp9', x:62200, y:1678, taken:false},                   // Area 12 scaffold L2
 ];
 
 /* ---------------- Physics constants ---------------- */
@@ -994,7 +1044,7 @@ function createState(){
     stations:{}, cleared8:false, stationSeen:false, atStation:null,
     saveFlashT:0, clearShown:false, noiseEvents:[], trackerCalls:0,
     second:{ area:0, wait:0, x:0, y:0, vx:0, vy:0, hp:3, state:'idle', mode:'walk', lad:null, dir:1, invulnT:0, animT:0, onGround:false, down:false },
-    secondWaits:{}, cleared9:false, cleared10:false, cleared11:false, justClearedArea:0, justSecondJoined:false, justSecondDown:false, justSecondWait:false,
+    secondWaits:{}, cleared9:false, cleared10:false, cleared11:false, cleared12:false, liftY:2380, liftTarget:2380, justLiftCalled:false, justClearedArea:0, justSecondJoined:false, justSecondDown:false, justSecondWait:false,
   };
 }
 function serialize(s){
@@ -1006,7 +1056,7 @@ function serialize(s){
     spawn: s.spawn||null,
     explored:s.explored, gatesSeen:s.gatesSeen, stations:s.stations, cleared8:s.cleared8, stationSeen:s.stationSeen,
     pickupsTaken: s.pickups.filter(p=>p.taken).map(p=>p.id),
-    cleared9: !!s.cleared9, cleared10: !!s.cleared10, cleared11: !!s.cleared11,
+    cleared9: !!s.cleared9, cleared10: !!s.cleared10, cleared11: !!s.cleared11, cleared12: !!s.cleared12, liftY: s.liftY,
     secondWaits: Object.assign({}, s.secondWaits||{}, (s.second && s.second.area)? {[s.second.area]: s.second.wait}: {}) };
 }
 function applySave(s, d){
@@ -1018,7 +1068,8 @@ function applySave(s, d){
   applyCracks(d.cracksBroken); applyCars(d.carsDestroyed);
   s.explored = d.explored||{}; s.gatesSeen = d.gatesSeen||{};
   s.stations = d.stations||{}; s.cleared8 = !!d.cleared8; s.stationSeen = !!d.stationSeen;
-  s.cleared9 = !!d.cleared9; s.cleared10 = !!d.cleared10; s.cleared11 = !!d.cleared11;
+  s.cleared9 = !!d.cleared9; s.cleared10 = !!d.cleared10; s.cleared11 = !!d.cleared11; s.cleared12 = !!d.cleared12;
+  if(d.liftY!==undefined){ s.liftY=d.liftY; s.liftTarget=d.liftY; }
   s.secondWaits = d.secondWaits || (d.secondWait!==undefined? {9: Math.min(3, d.secondWait||0)}: {});
   (d.deadSnipers||[]).forEach(id=>{ const e=s.enemies.find(e=>e.id===id); if(e) e.alive=false; });
   (d.pickupsTaken||[]).forEach(id=>{ const p=s.pickups.find(p=>p.id===id); if(p) p.taken=true; });
@@ -1826,6 +1877,41 @@ function pointSegDist(px,py,x1,y1,x2,y2){
 
 /* ---------------- World step (zones, items, save triggers) ---------------- */
 function stepWorld(s, inp, dt){
+  // ---- Area 12 construction lift: switches call it; standing on it,
+  // up/down drives it. Riders are carried with the platform.
+  {
+    const pL=s.player, prevLiftY=s.liftY, pFeet=pL.y+pH(pL);
+    const onLift = !pL.dead && Math.abs(pFeet-s.liftY)<3 && pL.x+P_W>59760 && pL.x<60060;
+    if(onLift && (inp.up || inp.down)){
+      s.liftY=Math.max(730, Math.min(2380, s.liftY + (inp.down? 110: -110)*dt));
+      s.liftTarget=s.liftY;
+    } else {
+      for(const sw of LIFT_SWITCHES){
+        if(rectsOverlap(playerRect(pL), sw) && s.liftTarget!==sw.stop){ s.liftTarget=sw.stop; s.justLiftCalled=true; }
+      }
+      if(s.liftY<s.liftTarget) s.liftY=Math.min(s.liftTarget, s.liftY+110*dt);
+      else if(s.liftY>s.liftTarget) s.liftY=Math.max(s.liftTarget, s.liftY-110*dt);
+    }
+    // safety interlock: the lift holds its stop while SECOND is
+    // boarding (bottom) or stepping off (top) — it never strands him
+    {
+      const scH=s.second;
+      if(scH && scH.area===12 && !scH.down && scH.state!=='done' && ESCORT[12].liftSeg===scH.wait && scH.mode!=='onLift'){
+        if(prevLiftY>=2380 && scH.x>59500 && scH.x<60350){ s.liftY=2380; s.liftTarget=2380; }
+        else if(prevLiftY<=730 && scH.mode==='walk' && scH.state==='run'){ s.liftY=730; s.liftTarget=730; }
+      }
+    }
+    const liftDy=s.liftY-prevLiftY;
+    if(liftDy!==0){
+      if(onLift) pL.y+=liftDy;
+      const scL=s.second;
+      if(scL){
+        if(scL.mode==='onLift') scL.y=s.liftY-56;
+        else if(Math.abs((scL.y+56)-prevLiftY)<3 && scL.x+26>59760 && scL.x<60060) scL.y+=liftDy;
+      }
+    }
+    LIFT_SOLID.y=s.liftY;
+  }
   s.t+=dt;
   // squall cycle (Area 2 weather): 24s calm -> 6s squall, repeating
   s.squallT=(s.squallT+dt)%30; s.squall = s.squallT>=24;
@@ -2041,7 +2127,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=491';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=492';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -2990,6 +3076,25 @@ function drawWorld(s, dt){
     ctx.fillStyle='rgba(255,220,130,0.9)'; ctx.fillRect(c.x+c.w-5, c.y+c.h-32, 4, 7);
   }
   // safe houses
+  // Area 12 construction lift: mast rails, the platform, call panels
+  {
+    ctx.strokeStyle='rgba(150,160,175,0.55)'; ctx.lineWidth=3;
+    ctx.beginPath(); ctx.moveTo(59766, 730); ctx.lineTo(59766, 2380); ctx.moveTo(60054, 730); ctx.lineTo(60054, 2380); ctx.stroke();
+    ctx.strokeStyle='rgba(150,160,175,0.25)'; ctx.lineWidth=1;
+    for(let ry=760; ry<2380; ry+=110){ ctx.beginPath(); ctx.moveTo(59766, ry); ctx.lineTo(60054, ry); ctx.stroke(); }
+    ctx.fillStyle='#3a3f46'; ctx.fillRect(59760, s.liftY, 300, 24);
+    ctx.fillStyle='#ffb454'; ctx.fillRect(59760, s.liftY, 300, 5);
+    ctx.strokeStyle='#ffb454'; ctx.lineWidth=2; ctx.strokeRect(59761, s.liftY+1, 298, 22);
+    for(const sw of LIFT_SWITCHES){
+      const active = s.liftTarget===sw.stop;
+      ctx.fillStyle= active? '#274b35': '#23282e'; ctx.fillRect(sw.x, sw.y, sw.w, sw.h);
+      ctx.strokeStyle= active? '#37d99a': '#6b7280'; ctx.lineWidth=2; ctx.strokeRect(sw.x+1, sw.y+1, sw.w-2, sw.h-2);
+      ctx.fillStyle= active? '#37d99a': '#9aa3ad'; ctx.font='bold 12px sans-serif';
+      ctx.fillText(sw.stop===730? '▲ リフト呼出': '▼ リフト呼出', sw.x+14, sw.y+24);
+      ctx.font='10px sans-serif'; ctx.fillText('LIFT CALL', sw.x+14, sw.y+42);
+    }
+    ctx.fillStyle='#ffd98f'; ctx.font='bold 13px sans-serif'; ctx.fillText('🏗 宇宙エレベーター建設区', 56500, 2300);
+  }
   for(const sh of SAFEHOUSES){
     ctx.fillStyle='#12241c'; ctx.fillRect(sh.x, sh.y, sh.w, sh.h);
     ctx.strokeStyle='#37d99a'; ctx.lineWidth=2; ctx.strokeRect(sh.x+1, sh.y+1, sh.w-2, sh.h-2);
@@ -3264,9 +3369,9 @@ function syncHud(){
   $('btn-dash').style.display = S.dash? 'block':'none';
   // area label + squall caption (updated only on change)
   const pcxH=S.player.x+P_W/2, pcyH=S.player.y+28;
-  const areaKey = (pcxH>45300 && pcyH>=2050)? 'a11' : (pcxH>-2660 && pcxH<-1650 && pcyH>800 && pcyH<1600)? 'a10' : (pcxH>3260 && pcxH<12400 && pcyH<1450)? 'a9' : pcyH>3000? 'a8' : pcyH>=2050? (pcxH>=23800?'a6':'a5') : pcyH>=1150? (pcxH>=30000?'a7': pcxH<11900?'a3':'a4') : (pcxH<-80?'a2':'a1');
+  const areaKey = ((pcxH>56300 && pcyH>=2050) || (pcxH>=59500 && pcyH<2050))? 'a12' : (pcxH>45300 && pcyH>=2050)? 'a11' : (pcxH>-2660 && pcxH<-1650 && pcyH>800 && pcyH<1600)? 'a10' : (pcxH>3260 && pcxH<12400 && pcyH<1450)? 'a9' : pcyH>3000? 'a8' : pcyH>=2050? (pcxH>=23800?'a6':'a5') : pcyH>=1150? (pcxH>=30000?'a7': pcxH<11900?'a3':'a4') : (pcxH<-80?'a2':'a1');
   if(areaKey!==lastArea){ lastArea=areaKey;
-    $('area-name').textContent = {a1:'AREA 1 — 都会・夜', a2:'AREA 2 — ジャングル', a3:'AREA 3 — 紛争地帯', a4:'AREA 4 — 砂漠', a5:'AREA 5 — 中東の街並み', a6:'AREA 6 — コンテナ港', a7:'AREA 7 — 橋の上', a8:'AREA 8 — 駅・地下通路', a9:'AREA 9 — 中央銀行・裏通り', a10:'AREA 10 — ジャングル通信施設', a11:'AREA 11 — 欧州中央銀行・地上出口'}[areaKey];
+    $('area-name').textContent = {a1:'AREA 1 — 都会・夜', a2:'AREA 2 — ジャングル', a3:'AREA 3 — 紛争地帯', a4:'AREA 4 — 砂漠', a5:'AREA 5 — 中東の街並み', a6:'AREA 6 — コンテナ港', a7:'AREA 7 — 橋の上', a8:'AREA 8 — 駅・地下通路', a9:'AREA 9 — 中央銀行・裏通り', a10:'AREA 10 — ジャングル通信施設', a11:'AREA 11 — 欧州中央銀行・地上出口', a12:'AREA 12 — 宇宙エレベーター建設区'}[areaKey];
   }
   const wtxt = weaponChipText(S.breach);
   if(wtxt!==lastWeapon){ lastWeapon=wtxt; const wc=$('weapon-chip'); wc.textContent=wtxt; wc.classList.toggle('ready', S.breach); }
@@ -3454,7 +3559,7 @@ function sfxApplyGate(){ if(SFX.out) SFX.out.gain.value = bgmOn? 0.8: 0; }
 // Event sounds are derived by diffing the state around stepWorld, so
 // the pure logic (and its tests) stays untouched.
 let sfxStepAcc=60, sfxSwimAcc=0.3;
-function sfxClearedMask(s){ let m=0; if(s.cleared) m|=1; for(let i=2;i<=7;i++) if(s['cleared'+i]) m|=(1<<i); if(s.cleared8) m|=256; if(s.cleared9) m|=512; if(s.cleared10) m|=1024; if(s.cleared11) m|=2048; return m; }
+function sfxClearedMask(s){ let m=0; if(s.cleared) m|=1; for(let i=2;i<=7;i++) if(s['cleared'+i]) m|=(1<<i); if(s.cleared8) m|=256; if(s.cleared9) m|=512; if(s.cleared10) m|=1024; if(s.cleared11) m|=2048; if(s.cleared12) m|=4096; return m; }
 function sfxSnap(s){
   const p=s.player;
   let warnN=0; for(const e of s.enemies) if(e.warnT>0.02) warnN++;
@@ -3767,8 +3872,9 @@ function frame(now){
     }
     if(S.justRespawned){ S.justRespawned=false; sfx('ui_next'); toast('セーフハウスから再開', 1800); }
     if(S.justSecondJoined){ S.justSecondJoined=false; toast('🤝 SECOND と合流 — 敵を片付け、ヒビ壁を開けると彼が進む', 3200); }
+    if(S.justLiftCalled){ S.justLiftCalled=false; toast('🏗 リフトが動き出した', 1800); }
     if(S.justSecondDown){ S.justSecondDown=false; toast('⚠ SECOND が倒れた — セーフハウスからやり直し', 2600); }
-    if(S.justClearedArea){ const ca=S.justClearedArea; S.justClearedArea=0; storageSave(S); toast(({9:'🏦 AREA 9 CLEAR — SECOND、裏通りを抜けた', 10:'📡 AREA 10 CLEAR — SECOND、通信施設を抜けた', 11:'🏛 AREA 11 CLEAR — SECOND、地上出口を抜けた'})[ca] || 'AREA CLEAR', 3400); }
+    if(S.justClearedArea){ const ca=S.justClearedArea; S.justClearedArea=0; storageSave(S); toast(({9:'🏦 AREA 9 CLEAR — SECOND、裏通りを抜けた', 10:'📡 AREA 10 CLEAR — SECOND、通信施設を抜けた', 11:'🏛 AREA 11 CLEAR — SECOND、地上出口を抜けた', 12:'🏗 AREA 12 CLEAR — SECOND、建設区を抜けた'})[ca] || 'AREA CLEAR', 3400); }
     if(S.justCleared){
       S.justCleared=false; storageSave(S);
       clearOpen=true; syncPad();
@@ -4886,15 +4992,43 @@ function runTests(){
     s.enemies.find(e=>e.id==='L7').alive=false;
     ok('T112e gate open + launcher down lets him advance', secondCanAdvance(s)===true);
   }
+  // T113: Area 12 — the construction lift
+  {
+    const s=createState();
+    s.cleared9=true; s.cleared10=true; s.cleared11=true;
+    const sc=s.second;
+    sc.area=12; sc.state='wait'; sc.wait=1; sc.x=ESCORT[12].waits[1].x; sc.y=ESCORT[12].waits[1].floorY-56;
+    ok('T113a with the lift down and the landing clear, he may board', secondCanAdvance(s)===true);
+    s.liftY=1500; s.liftTarget=1500;
+    ok('T113b with the lift up, he waits', secondCanAdvance(s)===false);
+    s.liftY=2380; s.liftTarget=2380;
+    s.player.x=60260; s.player.y=674;   // Rei stands on the upper call panel
+    let rode=false;
+    for(let i=0;i<60*60 && sc.wait<2;i++){ stepWorld(s, baseInp(), DT); if(sc.mode==='onLift') rode=true; }
+    ok('T113c he boards, rides the lift Rei called, and steps off on the deck',
+      rode && sc.wait===2 && sc.state==='wait' && Math.abs(sc.x-ESCORT[12].waits[2].x)<40 && s.liftY===730,
+      'wait='+sc.wait+' x='+Math.round(sc.x)+' liftY='+s.liftY);
+    // riding carries Rei herself
+    const s2=createState(); const q2=s2.player;
+    q2.x=59880; q2.y=2324;
+    const upInp=Object.assign(baseInp(), {up:true});
+    for(let i=0;i<60;i++) stepWorld(s2, upInp, DT);
+    ok('T113d standing on the lift, up drives it and carries her', s2.liftY<2290 && Math.abs((q2.y+56)-s2.liftY)<3, 'liftY='+Math.round(s2.liftY)+' feet='+Math.round(q2.y+56));
+    // the lower panel calls it back down
+    const s3=createState(); const q3=s3.player;
+    s3.liftY=730; s3.liftTarget=730; q3.x=59460; q3.y=2324;
+    for(let i=0;i<30;i++) stepWorld(s3, baseInp(), DT);
+    ok('T113e the lower panel calls the lift down', s3.liftTarget===2380 && s3.liftY>730, 'liftY='+Math.round(s3.liftY));
+  }
   // T108: map diagram data (v0.19.0)
   {
     const ids=MAP_NODES.map(n=>n.id).sort((a,b)=>a-b).join(',');
-    ok('T108a map nodes are areas 1..11', ids==='1,2,3,4,5,6,7,8,9,10,11', ids);
+    ok('T108a map nodes are areas 1..12', ids==='1,2,3,4,5,6,7,8,9,10,11,12', ids);
     const valid=new Set(MAP_NODES.map(n=>n.id));
     ok('T108b edges reference valid areas', MAP_EDGES.every(e=>valid.has(e[0])&&valid.has(e[1])));
     ok('T108c gate positions cover every gate', GATES.every(g=>!!MAP_GATE_POS[g.id]));
     ok('T108d shafts and stations are 7 each', MAP_SHAFTS.length===7 && MAP_STATIONS.length===7);
-    ok('T108e areaIdAt spot checks', areaIdAt(133,616)===1 && areaIdAt(-1500,600)===2 && areaIdAt(6000,1750)===3 && areaIdAt(15000,1750)===4 && areaIdAt(8000,2400)===5 && areaIdAt(26000,2400)===6 && areaIdAt(38000,1450)===7 && areaIdAt(44000,3300)===8 && areaIdAt(7000,672)===9 && areaIdAt(4000,982)===9 && areaIdAt(-2100,1400)===10 && areaIdAt(48000,2320)===11);
+    ok('T108e areaIdAt spot checks', areaIdAt(133,616)===1 && areaIdAt(-1500,600)===2 && areaIdAt(6000,1750)===3 && areaIdAt(15000,1750)===4 && areaIdAt(8000,2400)===5 && areaIdAt(26000,2400)===6 && areaIdAt(38000,1450)===7 && areaIdAt(44000,3300)===8 && areaIdAt(7000,672)===9 && areaIdAt(4000,982)===9 && areaIdAt(-2100,1400)===10 && areaIdAt(48000,2320)===11 && areaIdAt(58000,2320)===12 && areaIdAt(61500,702)===12);
   }
   }
   // T80: swimming into the sunken hold reaches the max-HP cache
