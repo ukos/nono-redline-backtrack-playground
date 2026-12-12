@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.20.0)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.21.0)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -166,7 +166,7 @@
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button>
     <button class="btn" id="btn-resume">▶ つづける</button></div>
-    <div id="version">prototype v0.20.0</div>
+    <div id="version">prototype v0.21.0</div>
   </div>
 
   <pre id="testout"></pre>
@@ -181,7 +181,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.20.0
+   REDLINE AGENT — Backtrack Protocol  prototype v0.21.0
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -213,12 +213,12 @@ const SOLIDS = [
   {x:-2480, y:290, w:54, h:410}, {x:-2330, y:290, w:44, h:272}, {x:-2330, y:626, w:44, h:74},
   // street ground (gap 2480..2760 is the dash gate chasm)
   {x:-80, y:700, w:1520, h:90}, {x:1560, y:700, w:920, h:90},
-  {x:2760, y:700, w:2600, h:90},
+  {x:2760, y:700, w:2140, h:90}, {x:5020, y:700, w:340, h:90},   // split in v0.21.0: the 4900..5020 well is the bank shaft (Area 9)
   // pit walls + floor (below the gap)
   {x:2440, y:700, w:40, h:200}, {x:2760, y:700, w:40, h:200},
   {x:2440, y:1010, w:360, h:70},
   // vault room (Area 1 revisit, opens with the breaker round): floor + east wall
-  {x:2800, y:1010, w:460, h:70}, {x:3220, y:790, w:40, h:290},
+  {x:2800, y:1010, w:460, h:70}, {x:3220, y:790, w:40, h:110}, {x:3220, y:900, w:40, h:180, crack:'vault_e'},
   // subway floor + end walls (600..2400, floor top 1010, ceiling underside 800)
   {x:560, y:1010, w:80, h:70}, {x:678, y:1010, w:172, h:70}, {x:880, y:1010, w:1560, h:70},   // subway floor (gap at 850 = hub shaft hatch)
   {x:560, y:790, w:40, h:290},            // west wall
@@ -230,7 +230,13 @@ const SOLIDS = [
   {x:3350, y:420, w:700, h:26},           // B4 (sniper perch)
   {x:4400, y:460, w:500, h:26},           // B5
   // world edge walls
-  {x:-2680, y:0, w:40, h:3560}, {x:5280, y:0, w:40, h:1080}, {x:45200, y:0, w:40, h:3560},
+  {x:-2680, y:0, w:40, h:3560}, {x:12400, y:0, w:40, h:1080}, {x:45200, y:0, w:40, h:3560},   // city east edge moved in v0.21.0 (Area 9 street)
+  // Area 9 (central bank back streets, escort arc): service corridor under
+  // the street east of the vault, a ladder shaft, and the back street above
+  {x:3260, y:1010, w:2020, h:70},                       // corridor floor
+  {x:4400, y:790, w:40, h:40}, {x:4400, y:830, w:40, h:180, crack:'vault_mid'},   // corridor crack door
+  {x:5360, y:700, w:7040, h:90},                        // the back street (top 700)
+  {x:10800, y:470, w:420, h:26},                        // sniper perch
   // Area 5 (middle-east town, below Area 3): street, flat rooftops, market barricade
   {x:-200, y:2680, w:1050, h:80}, {x:880, y:2680, w:7420, h:80}, {x:8330, y:2680, w:1870, h:80}, {x:10230, y:2680, w:1670, h:80},   // Area 5 street (gaps = hub shafts)
   {x:700, y:2320, w:700, h:26}, {x:1650, y:2320, w:600, h:26}, {x:2500, y:2260, w:600, h:26},
@@ -337,6 +343,7 @@ const LADDERS = [
   {x:648,  y:1010, w:30, h:410},   // subway -> ruined building mid floor (Area 3 entry)
   {x:918,  y:1420, w:30, h:360},   // building mid floor -> Area 3 ground (behind sniper)
   {x:4822, y:460, w:30, h:240},   // street -> B5 roof
+  {x:4945, y:700, w:30, h:310},   // bank shaft: back street -> service corridor (Area 9)
   {x:660,  y:2320, w:30, h:360, exitX:724},   // Area 5 street -> entry roof (the way back up)
   {x:960,  y:1780, w:30, h:540},   // Area 3 ground -> Area 5 entry roof
   {x:11660, y:1780, w:30, h:900},   // Area 5 street -> Area 3 east ground
@@ -361,7 +368,7 @@ const CARS = [
   {x:3050, y:1662, w:250, h:118, c:'#6a5a3a'}, {x:5600, y:1662, w:250, h:118, c:'#5d5348'},
   {x:8600, y:1662, w:250, h:118, c:'#71624a'}, {x:10600, y:1662, w:250, h:118, c:'#5a5148'},
   {x:34000, y:1382, w:250, h:118, c:'#5a6f8f'}, {x:38500, y:1382, w:250, h:118, c:'#7a4a4a'},
-  {x:41500, y:1382, w:250, h:118, c:'#4f6152'}, {x:43600, y:1382, w:250, h:118, c:'#77684a'},
+  {x:41500, y:1382, w:250, h:118, c:'#4f6152'}, {x:43600, y:1382, w:250, h:118, c:'#77684a'},  {x:6800, y:582, w:250, h:118, c:'#4a5568'}, {x:10200, y:582, w:250, h:118, c:'#5d5348'},   // Area 9 back street cover (appended: indices of older cars must not move)
 ];
 // Cover props on roofs (AC units) — block shots geometrically
 const PROPS = [
@@ -405,6 +412,7 @@ function applyCars(idxs){ for(const i of (idxs||[])) destroyCar(i); }
 
 const SAFEHOUSE = {x:120, y:644, w:170, h:56};
 const SAFEHOUSES = [ SAFEHOUSE,
+  {x:3400, y:954, w:170, h:56},   // Area 9: bank caretaker room (corridor)
   {x:6600, y:1724, w:170, h:56},   // Area 3, west of the heavy arena
   {x:14500, y:1724, w:170, h:56},   // Area 4, west of the watchtower
   {x:8000, y:2264, w:170, h:56},   // Area 5, far roofs across the chasm
@@ -645,11 +653,19 @@ const ENEMY_DEFS = [
   {id:'a19', type:'agent', x:20000, minX:19000, maxX:21000, floorY:3440},
   {id:'a20', type:'agent', x:35000, minX:34000, maxX:36000, floorY:3440},
   {id:'a21', type:'agent', x:41000, minX:40000, maxX:42000, floorY:3440},
+  // Area 9 (escort arc): the back street is guarded; the corridor is empty
+  {id:'a22', type:'agent', x:6200, minX:5900, maxX:6500, floorY:700},
+  {id:'a23', type:'agent', x:7200, minX:6900, maxX:7500, floorY:700},
+  {id:'a24', type:'agent', x:11000, minX:10600, maxX:11400, floorY:700},
+  {id:'L6', type:'launcher', x:11600, minX:11300, maxX:11900, floorY:700, hp:2},
+  {id:'s9', type:'sniper', x:10950, floorY:470, zone:{x0:9800, x1:12400, levelY:700}},
 ];
 const GATES = [
   {id:'dash',    name:'⚡ ダッシュゲート（長い溝）', col:10, row:2, need:'DASH'},
   {id:'laser',   name:'🔴 スナイパーのレーザーゲート', col:11, row:2, need:'SNIPER撃破'},
   {id:'breaker', name:'🧱 ヒビ壁（地下鉄・東〜金庫室）', col:11, row:3, need:'破砕弾'},
+  {id:'vault_e', name:'🧱 ヒビ壁（金庫室・東〜銀行裏）', col:12, row:3, need:'破砕弾'},
+  {id:'vault_mid', name:'🧱 ヒビ壁（銀行・サービス通路）', col:13, row:3, need:'破砕弾'},
   {id:'shaft',   name:'🕳 装備ケーブの縦穴（ジャングル）', col:2, row:3, need:'壁蹴り'},
   {id:'road1',   name:'🧱 ヒビ壁（紛争地帯・直進路）', col:17, row:6, need:'破砕弾'},
   {id:'djump',   name:'⬆ 大段差（砂漠）', col:45, row:5, need:'二段ジャンプ'},
@@ -660,6 +676,114 @@ const GATES = [
 // ---- map diagram (v0.19.0): mermaid-style area/connection graph ----
 // The old room grid read as inorganic; the map is now a route diagram —
 // area boxes joined by connection lines, in the world's rough geography.
+/* Escort arc (Areas 9-13, from v0.21.0): SECOND waits at fixed points;
+   Rei opens the way (cracks, cleared segments) and he runs to the next.
+   waits are ordered along his route; gates[i] is the crack that blocks
+   waits[i] -> waits[i+1] (null = only enemies block). */
+const ESCORT = {
+  9: { waits:[ {x:3450, floorY:1010}, {x:4800, floorY:1010}, {x:9900, floorY:700}, {x:11750, floorY:700} ],
+       gates:[ 'vault_mid', null, null ] },
+};
+function escortAreaAt(pcx, pcy){ return (pcx>3260 && pcx<12400 && pcy<1450)? 9: 0; }
+function secondRect(sc){ return {x:sc.x, y:sc.y, w:26, h:56}; }
+function damageSecond(s, kx){
+  const sc=s.second;
+  if(!sc || sc.area!==9 || sc.down || sc.invulnT>0) return;
+  sc.hp-=1; sc.invulnT=1.0; sc.vx=(kx||0);
+  if(sc.hp<=0){ sc.down=true; }
+}
+function secondCanAdvance(s){
+  const sc=s.second, def=ESCORT[sc.area];
+  if(!def || sc.down || sc.state!=='wait') return false;
+  const next=def.waits[sc.wait+1]; if(!next) return false;
+  const gate=def.gates[sc.wait];
+  if(gate && !crackBroken(gate)) return false;
+  const x0=Math.min(sc.x, next.x)-120, x1=Math.max(sc.x, next.x)+120;
+  const cy=sc.y+28;
+  for(const e of s.enemies){
+    if(!e.alive) continue;
+    const er=enemyRect(e), ecx=er.x+er.w/2, ecy=er.y+er.h/2;
+    if(ecx>x0 && ecx<x1 && Math.abs(ecy-cy)<220) return false;
+  }
+  return true;
+}
+/* SECOND's mover: a compact AABB body over ALL_SOLIDS. He runs at 200,
+   climbs ladders his route crosses, and hops obstacles up to ~120px
+   (cars) and gaps his stride can clear. If he ever falls far below his
+   current wait point he scrambles back to it (failsafe, not a mechanic). */
+function stepSecond(s, dt){
+  const sc=s.second;
+  if(!sc || sc.area!==9 || sc.down) return;
+  const def=ESCORT[9], p=s.player;
+  sc.invulnT=Math.max(0, sc.invulnT-dt); sc.animT+=dt;
+  // activation: Rei has entered Area 9 and SECOND is not through yet
+  if(sc.state==='idle'){
+    if(escortAreaAt(p.x+P_W/2, p.y+28)===9 && !s.cleared9){
+      const w=def.waits[sc.wait];
+      sc.x=w.x; sc.y=w.floorY-56; sc.vx=0; sc.vy=0; sc.hp=3; sc.state='wait'; sc.dir=1;
+      s.justSecondJoined=true; s.dirty=true;
+    }
+    return;
+  }
+  if(sc.state==='done') return;
+  if(sc.state==='wait'){
+    sc.vx=0;
+    if(secondCanAdvance(s)){ sc.state='run'; sc.mode='walk'; }
+    return;
+  }
+  // state 'run': head for waits[wait+1]
+  const T=def.waits[sc.wait+1];
+  if(!T){ sc.state='done'; return; }
+  const targetFloorY=T.floorY;
+  if(sc.mode==='walk'){
+    // a ladder crossing is needed when the target floor differs
+    if(Math.abs(targetFloorY-(sc.y+56))>40){
+      const lad=LADDERS.find(l=> (l.y<=Math.min(targetFloorY, sc.y+56)) && (l.y+l.h>=Math.max(targetFloorY, sc.y+56)) && Math.abs((l.x+15)-(sc.x+13))<1000);
+      if(lad){ sc.mode='toLadder'; sc.lad=lad; }
+    }
+  }
+  if(sc.mode==='toLadder'){
+    const lx=sc.lad.x+15-13;
+    if(Math.abs(sc.x-lx)<6){ sc.x=lx; sc.mode='climb'; }
+    else sc.vx=Math.sign(lx-sc.x)*200;
+  }
+  if(sc.mode==='climb'){
+    sc.vx=0; sc.x=sc.lad.x+15-13;
+    const targetY=targetFloorY-56;
+    sc.vy=0; sc.y += Math.sign(targetY-sc.y)*Math.min(Math.abs(targetY-sc.y), 130*dt);
+    sc.onGround=false;
+    if(Math.abs(sc.y-targetY)<2){
+      sc.y=targetY; sc.mode='walk'; sc.onGround=true;
+      // step off the shaft: nudge toward the target until ground holds him
+      const supported=()=> ALL_SOLIDS.some(r=> r.w>0 && Math.abs(r.y-(sc.y+56))<3 && sc.x+26>r.x && sc.x<r.x+r.w);
+      for(let k=0;k<44 && !supported();k++) sc.x += (T.x>=sc.x? 3: -3);
+    }
+  } else {
+    const dx=T.x-sc.x;
+    if(Math.abs(dx)<9 && sc.onGround && Math.abs((sc.y+56)-targetFloorY)<8){
+      sc.wait++; sc.vx=0;
+      if(sc.wait>=def.waits.length-1){ sc.state='done'; s.cleared9=true; s.justCleared9=true; }
+      else { sc.state='wait'; s.justSecondWait=true; }
+      s.dirty=true;
+      return;
+    }
+    sc.dir = dx>=0? 1: -1;
+    if(sc.mode==='walk') sc.vx=sc.dir*200;
+    // physics: X sweep, obstacle hop, Y sweep
+    const beforeX=sc.x;
+    let nx=sc.x+sc.vx*dt;
+    for(const r of ALL_SOLIDS){ if(r.w>0 && rectsOverlap({x:nx, y:sc.y+2, w:26, h:52}, r)){ nx = sc.vx>0? r.x-26 : r.x+r.w; } }
+    sc.x=nx;
+    if(sc.onGround && Math.abs(sc.x-beforeX)<Math.abs(sc.vx*dt)*0.4 && sc.vx!==0){ sc.vy=-640; sc.onGround=false; }  // blocked: hop it
+    sc.vy=Math.min(900, sc.vy+GRAV*dt);
+    let ny=sc.y+sc.vy*dt; let landed=false;
+    for(const r of ALL_SOLIDS){ if(r.w>0 && rectsOverlap({x:sc.x+2, y:ny, w:22, h:56}, r)){ if(sc.vy>0){ ny=r.y-56; landed=true; } else if(sc.vy<0){ ny=r.y+r.h; } sc.vy=0; } }
+    sc.y=ny; sc.onGround=landed;
+  }
+  // failsafe: fell far below the current wait point -> scramble back
+  const cw=def.waits[sc.wait];
+  if(sc.y > cw.floorY+500){ sc.x=cw.x; sc.y=cw.floorY-56; sc.vx=0; sc.vy=0; sc.state='wait'; sc.mode='walk'; }
+}
 const MAP_NODES = [
   {id:2, x:78,  y:62,  icon:'🌴', name:'ジャングル',     color:'#7fae7a'},
   {id:1, x:240, y:62,  icon:'🌆', name:'都会・夜',       color:'#8fa5c9'},
@@ -668,9 +792,10 @@ const MAP_NODES = [
   {id:3, x:240, y:166, icon:'💥', name:'紛争地帯',       color:'#d8a05c'},
   {id:6, x:566, y:166, icon:'⚓', name:'コンテナ港',     color:'#7ac2d8'},
   {id:5, x:240, y:256, icon:'🕌', name:'中東の街並み',   color:'#c9a0d8'},
+  {id:9, x:368, y:152, icon:'🏦', name:'中央銀行・裏通り', color:'#b8cf9a'},
   {id:8, x:320, y:316, icon:'🚉', name:'駅・地下通路',   color:'#a8b8d8', wide:true},
 ];
-const MAP_EDGES = [ [2,1],[1,3],[3,4],[3,5],[4,6],[6,7] ]; // walk routes
+const MAP_EDGES = [ [2,1],[1,3],[3,4],[3,5],[4,6],[6,7],[1,9] ]; // walk routes
 // station dots on the Area 8 strip, west to east (geographic order)
 const MAP_STATIONS = [
   {id:'jungle', x:200, label:'ジャングル'}, {id:'city', x:270, label:'都会'},
@@ -686,8 +811,10 @@ const MAP_GATE_POS = {
   dash:{node:1, dx:47, dy:-19}, laser:{node:1, dx:47, dy:19}, breaker:{edge:[1,3]},
   shaft:{node:2, dx:47, dy:19}, road1:{edge:[3,4]}, djump:{node:4, dx:47, dy:-19},
   wire:{node:5, dx:47, dy:-19}, dive:{node:6, dx:47, dy:19}, airdash:{node:7, dx:47, dy:-19},
+  vault_e:{edge:[1,9]}, vault_mid:{node:9, dx:-47, dy:19},
 };
 function areaIdAt(pcx, pcy){
+  if(pcx>3260 && pcx<12400 && pcy<1450) return 9;
   if(pcy>3000) return 8;
   if(pcy>=2050) return pcx>=23800? 6: 5;
   if(pcy>=1150) return pcx>=30000? 7: (pcx<11900? 3: 4);
@@ -706,6 +833,7 @@ const PICKUPS = [
   {id:'hp5', x:29600, y:2858, taken:false},                   // sunken hold (Area 6)
   {id:'hpup2', x:29900, y:2858, taken:false, kind:'maxhp'},   // sunken hold, deep end
   {id:'hp6', x:44830, y:2338, taken:false},                   // far shore (Area 7 below; moved west out of the shaft pillar in v0.17.1)
+  {id:'hp7', x:9000, y:658, taken:false},                     // Area 9 back street
 ];
 
 /* ---------------- Physics constants ---------------- */
@@ -737,6 +865,8 @@ function createState(){
     explored:{}, gatesSeen:{}, pickups: PICKUPS.map(p=>({...p})),
     stations:{}, cleared8:false, stationSeen:false, atStation:null,
     saveFlashT:0, clearShown:false,
+    second:{ area:9, wait:0, x:0, y:0, vx:0, vy:0, hp:3, state:'idle', mode:'walk', lad:null, dir:1, invulnT:0, animT:0, onGround:false, down:false },
+    cleared9:false, justCleared9:false, justSecondJoined:false, justSecondDown:false, justSecondWait:false,
   };
 }
 function serialize(s){
@@ -747,7 +877,8 @@ function serialize(s){
     cracksBroken: brokenCrackIds(), carsDestroyed: destroyedCarIdxs(),
     spawn: s.spawn||null,
     explored:s.explored, gatesSeen:s.gatesSeen, stations:s.stations, cleared8:s.cleared8, stationSeen:s.stationSeen,
-    pickupsTaken: s.pickups.filter(p=>p.taken).map(p=>p.id) };
+    pickupsTaken: s.pickups.filter(p=>p.taken).map(p=>p.id),
+    cleared9: !!s.cleared9, secondWait: s.second? s.second.wait: 0 };
 }
 function applySave(s, d){
   if(!d) return s;
@@ -758,6 +889,7 @@ function applySave(s, d){
   applyCracks(d.cracksBroken); applyCars(d.carsDestroyed);
   s.explored = d.explored||{}; s.gatesSeen = d.gatesSeen||{};
   s.stations = d.stations||{}; s.cleared8 = !!d.cleared8; s.stationSeen = !!d.stationSeen;
+  s.cleared9 = !!d.cleared9; if(s.second) s.second.wait = Math.min(3, d.secondWait||0);
   (d.deadSnipers||[]).forEach(id=>{ const e=s.enemies.find(e=>e.id===id); if(e) e.alive=false; });
   (d.pickupsTaken||[]).forEach(id=>{ const p=s.pickups.find(p=>p.id===id); if(p) p.taken=true; });
   return s;
@@ -1342,6 +1474,12 @@ function respawn(s){
     e.dead=false; e.deathT=0; e.deathPattern=null; e.moving=true; e.burst=0;
   }
   s.bullets.length=0;
+  // escort: SECOND falls back to his last wait point, wounds healed
+  if(s.second && s.second.area===9 && !s.cleared9 && s.second.state!=='idle'){
+    const w=ESCORT[9].waits[s.second.wait];
+    s.second.x=w.x; s.second.y=w.floorY-56; s.second.vx=0; s.second.vy=0;
+    s.second.hp=3; s.second.down=false; s.second.state='wait'; s.second.mode='walk';
+  }
 }
 
 /* ---------------- Enemy / world step ---------------- */
@@ -1362,15 +1500,24 @@ function stepEnemies(s, dt){
     }
     const er=enemyRect(e), ecx=er.x+13, ecy=er.y+24;
     if(e.type==='agent'){
-      const dist=Math.abs(pcx-ecx), dyOk=Math.abs(pcy-ecy)<130;
-      const sees = dist<500 && dyOk && !losBlocked(ecx,ecy,pcx,pcy,true);
+      // target: Rei, unless SECOND is the nearer visible mark (a waiting
+      // SECOND is crouched behind cover and only spotted up close)
+      let tcx=pcx, tcy=pcy;
+      const scA=s.second;
+      if(scA && scA.area===9 && !scA.down && scA.state!=='idle' && scA.state!=='done'){
+        const sx=scA.x+13, sy=scA.y+28, dS=Math.abs(sx-ecx), dP=Math.abs(pcx-ecx);
+        const rangeS = scA.state==='wait'? 260: 500;
+        if(dS<rangeS && Math.abs(sy-ecy)<130 && dS<dP && !losBlocked(ecx,ecy,sx,sy,true)){ tcx=sx; tcy=sy; }
+      }
+      const dist=Math.abs(tcx-ecx), dyOk=Math.abs(tcy-ecy)<130;
+      const sees = dist<500 && dyOk && !losBlocked(ecx,ecy,tcx,tcy,true);
       if(sees && !p.dead){
         e.moving=false;
-        e.dir = pcx<ecx?-1:1; e.aimT+=dt;
+        e.dir = tcx<ecx?-1:1; e.aimT+=dt;
         e.fireT-=dt;
         if(e.aimT>0.7 && e.fireT<=0){
           e.fireT=1.5;
-          const a=Math.atan2(pcy-ecy, pcx-ecx);
+          const a=Math.atan2(tcy-ecy, tcx-ecx);
           s.bullets.push({x:ecx+e.dir*16, y:ecy, vx:Math.cos(a)*540, vy:Math.sin(a)*540, t:1.6});
         }
       } else {
@@ -1479,13 +1626,17 @@ function stepEnemies(s, dt){
     const hitWall = ALL_SOLIDS.some(r=> b.x>r.x&&b.x<r.x+r.w&&b.y>r.y&&b.y<r.y+r.h);
     const pr=playerRect(s.player);
     const hitP = !s.player.dead && b.x>pr.x&&b.x<pr.x+pr.w&&b.y>pr.y&&b.y<pr.y+pr.h;
-    if(b.rocket && (hitWall || hitP || b.t<=0)){
+    const scB=s.second, sr=(scB && scB.area===9 && !scB.down && scB.state!=='idle')? secondRect(scB): null;
+    const hitS = !!sr && b.x>sr.x&&b.x<sr.x+sr.w&&b.y>sr.y&&b.y<sr.y+sr.h;
+    if(b.rocket && (hitWall || hitP || hitS || b.t<=0)){
       s.booms.push({x:b.x, y:b.y, t:0.35});
       if(!s.player.dead && Math.hypot(pcx-b.x, pcy-b.y)<82) damagePlayer(s, (pcx<b.x?-260:260));
+      if(sr && Math.hypot(sr.x+13-b.x, sr.y+28-b.y)<82) damageSecond(s, (sr.x+13<b.x?-200:200));
       CARS.forEach((c,ci)=>{ if(c.w>0 && b.x>c.x-48 && b.x<c.x+c.w+48 && b.y>c.y-48 && b.y<c.y+c.h+48){ if(destroyCar(ci)) s.dirty=true; } });
       s.bullets.splice(i,1);
     }
     else if(hitP){ damagePlayer(s, Math.sign(b.vx)*240); s.bullets.splice(i,1); }
+    else if(hitS){ damageSecond(s, Math.sign(b.vx)*200); s.bullets.splice(i,1); }
     else if(hitWall || b.t<=0) s.bullets.splice(i,1);
   }
   for(let i=s.tracers.length-1;i>=0;i--){ s.tracers[i].t-=dt; if(s.tracers[i].t<=0) s.tracers.splice(i,1); }
@@ -1510,8 +1661,10 @@ function stepWorld(s, inp, dt){
     const tb={x:p.face>0? p.x : p.x-34, y:p.y-4, w:P_W+34, h:pH(p)+8};
     for(const e of s.enemies){ if(e.alive && e.state!=='reeled' && rectsOverlap(tb, enemyRect(e))){ hurtEnemy(s,e,1); p.thrustHit=true; p.dashT=0; break; } }
   }
+  stepSecond(s, dt);
   stepEnemies(s, dt);
   if(p.dead){ respawn(s); s.justRespawned=true; }
+  if(s.second && s.second.down){ respawn(s); s.justRespawned=true; s.justSecondDown=true; }
 
   // dash pickup
   if(!s.dash && rectsOverlap(playerRect(p), DASH_ITEM)){ s.dash=true; s.justGotDash=true; }
@@ -1691,7 +1844,7 @@ const IMG={};
 function loadArt(key, src){
   const rec={img:new Image(), ok:false};
   rec.img.onload =()=>{
-    const isChar = key.indexOf('rei')===0 || key.indexOf('agent')===0 || key.indexOf('sniper')===0;
+    const isChar = key.indexOf('rei')===0 || key.indexOf('agent')===0 || key.indexOf('sniper')===0 || key.indexOf('second')===0;
     if(isChar){
       try{
         const im=rec.img, cv=document.createElement('canvas');
@@ -1711,12 +1864,15 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=488';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=489';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
 loadArt('rei','assets/rei.png');
 loadArt('agent','assets/agent.png');
+loadArt('second-idle','assets/second-idle.png');
+loadArt('second-run-a','assets/second-run-a.png');
+loadArt('second-run-b','assets/second-run-b.png');
   for(const f of SNIPER_FRAMES) loadArt(f.key, 'assets/'+f.key+'.png');
 loadArt('car','assets/car.png');
 loadArt('pod','assets/pod.png');
@@ -2086,6 +2242,29 @@ function drawContactShadow(cx, gy, w, alpha){
   ctx.fillStyle='rgba(0,0,0,'+(alpha*0.7).toFixed(3)+')';
   ctx.beginPath(); ctx.ellipse(cx, gy-2, w*0.28, Math.max(1.2, w*0.09), 0, 0, 7); ctx.fill();
   ctx.restore();
+}
+function drawSecond(s){
+  const sc=s.second;
+  if(!sc || sc.area!==9 || sc.state==='idle' || s.cleared9) return;
+  const cx=sc.x+13, feet=sc.y+56;
+  const gy=shadowGroundY(sc.x, sc.x+26, feet);
+  if(gy!==null && gy!==undefined) drawContactShadow(cx, gy, 36, 0.40);
+  let key='second-idle', squash=1;
+  if(sc.state==='run') key = (Math.floor(sc.animT*7)%2===0)? 'second-run-a':'second-run-b';
+  else if(sc.state==='wait') squash=0.88;   // crouched behind cover, waiting for Rei
+  const rec=IMG[key];
+  ctx.save();
+  if(sc.invulnT>0 && Math.floor(sc.invulnT*12)%2===0) ctx.globalAlpha=0.35;
+  if(!rec || !rec.ok){ ctx.fillStyle='#1c1e26'; ctx.fillRect(sc.x, sc.y, 26, 56); ctx.restore(); return; }
+  const DH=107, DW=DH*rec.img.naturalWidth/rec.img.naturalHeight;
+  ctx.translate(Math.round(cx), Math.round(feet));
+  if(sc.dir<0) ctx.scale(-1,1);
+  ctx.scale(1, squash);
+  ctx.drawImage(rec.img, -DW*0.5, -DH, DW, DH);
+  ctx.restore();
+  if(sc.hp<3 && sc.state!=='done'){
+    for(let i=0;i<sc.hp;i++){ ctx.fillStyle='#ff5f4d'; ctx.fillRect(cx-12+i*10, sc.y-12, 7, 4); }
+  }
 }
 function drawAgent(e){
   const er=enemyRect(e), cx=er.x+13, feet=e.floorY;
@@ -2732,6 +2911,7 @@ function drawWorld(s, dt){
     ctx.beginPath(); ctx.arc(hit.x,hit.y,3,0,7); ctx.fill();
     ctx.restore();
   }
+  drawSecond(s);
   // player
   drawRei(p);
   // harbor water (Area 6) in world space, over the swimmer: translucent
@@ -2900,9 +3080,9 @@ function syncHud(){
   $('btn-dash').style.display = S.dash? 'block':'none';
   // area label + squall caption (updated only on change)
   const pcxH=S.player.x+P_W/2, pcyH=S.player.y+28;
-  const areaKey = pcyH>3000? 'a8' : pcyH>=2050? (pcxH>=23800?'a6':'a5') : pcyH>=1150? (pcxH>=30000?'a7': pcxH<11900?'a3':'a4') : (pcxH<-80?'a2':'a1');
+  const areaKey = (pcxH>3260 && pcxH<12400 && pcyH<1450)? 'a9' : pcyH>3000? 'a8' : pcyH>=2050? (pcxH>=23800?'a6':'a5') : pcyH>=1150? (pcxH>=30000?'a7': pcxH<11900?'a3':'a4') : (pcxH<-80?'a2':'a1');
   if(areaKey!==lastArea){ lastArea=areaKey;
-    $('area-name').textContent = {a1:'AREA 1 — 都会・夜', a2:'AREA 2 — ジャングル', a3:'AREA 3 — 紛争地帯', a4:'AREA 4 — 砂漠', a5:'AREA 5 — 中東の街並み', a6:'AREA 6 — コンテナ港', a7:'AREA 7 — 橋の上', a8:'AREA 8 — 駅・地下通路'}[areaKey];
+    $('area-name').textContent = {a1:'AREA 1 — 都会・夜', a2:'AREA 2 — ジャングル', a3:'AREA 3 — 紛争地帯', a4:'AREA 4 — 砂漠', a5:'AREA 5 — 中東の街並み', a6:'AREA 6 — コンテナ港', a7:'AREA 7 — 橋の上', a8:'AREA 8 — 駅・地下通路', a9:'AREA 9 — 中央銀行・裏通り'}[areaKey];
   }
   const wtxt = weaponChipText(S.breach);
   if(wtxt!==lastWeapon){ lastWeapon=wtxt; const wc=$('weapon-chip'); wc.textContent=wtxt; wc.classList.toggle('ready', S.breach); }
@@ -3090,7 +3270,7 @@ function sfxApplyGate(){ if(SFX.out) SFX.out.gain.value = bgmOn? 0.8: 0; }
 // Event sounds are derived by diffing the state around stepWorld, so
 // the pure logic (and its tests) stays untouched.
 let sfxStepAcc=60, sfxSwimAcc=0.3;
-function sfxClearedMask(s){ let m=0; if(s.cleared) m|=1; for(let i=2;i<=7;i++) if(s['cleared'+i]) m|=(1<<i); if(s.cleared8) m|=256; return m; }
+function sfxClearedMask(s){ let m=0; if(s.cleared) m|=1; for(let i=2;i<=7;i++) if(s['cleared'+i]) m|=(1<<i); if(s.cleared8) m|=256; if(s.cleared9) m|=512; return m; }
 function sfxSnap(s){
   const p=s.player;
   let warnN=0; for(const e of s.enemies) if(e.warnT>0.02) warnN++;
@@ -3098,7 +3278,8 @@ function sfxSnap(s){
     tracers:s.tracers.reduce((n,t)=>n+(t.enemy?0:1),0), bullets:s.bullets.length,
     booms:s.booms.length, splashes:s.splashes.length, knifeKind:p.knifeKind,
     dashT:p.dashT, airDashT:p.airDashT||0, wire:!!p.wireState, ground:!!p.onGround, vy:p.vy,
-    cracks:brokenCrackIds().length, clearedMask:sfxClearedMask(s), warnN, safe:!!s.inSafeHouse };
+    cracks:brokenCrackIds().length, clearedMask:sfxClearedMask(s), warnN, safe:!!s.inSafeHouse,
+    secondHp:s.second? s.second.hp: 3, secondWait:s.second? s.second.wait: 0 };
 }
 function sfxTick(pre, s, dt){
   const p=s.player;
@@ -3139,6 +3320,8 @@ function sfxTick(pre, s, dt){
     if(sfxSwimAcc>0.42){ sfxSwimAcc=0; sfx('splash',{vol:0.3}); }
   } else sfxSwimAcc=0.3;
   if(!pre.safe && s.inSafeHouse) sfx('rest',{vol:0.8});
+  if(s.second && s.second.hp<pre.secondHp) sfx('hurt',{rate:1.25, vol:0.8});
+  if(s.second && s.second.wait>pre.secondWait) sfx('ui_next',{vol:0.6});
 }
 
 // ===== BGM: additive-organ synth (Toccata, Areas 7-8) =====
@@ -3398,6 +3581,9 @@ function frame(now){
       if(now/1000-lastSaveToast>4){ lastSaveToast=now/1000; toast('✚ SAFE HOUSE — 回復＆セーブ完了', 1800); }
     }
     if(S.justRespawned){ S.justRespawned=false; sfx('ui_next'); toast('セーフハウスから再開', 1800); }
+    if(S.justSecondJoined){ S.justSecondJoined=false; toast('🤝 SECOND と合流 — 敵を片付け、ヒビ壁を開けると彼が進む', 3200); }
+    if(S.justSecondDown){ S.justSecondDown=false; toast('⚠ SECOND が倒れた — セーフハウスからやり直し', 2600); }
+    if(S.justCleared9){ S.justCleared9=false; storageSave(S); toast('🏦 AREA 9 CLEAR — SECOND、裏通りを抜けた', 3400); }
     if(S.justCleared){
       S.justCleared=false; storageSave(S);
       clearOpen=true; syncPad();
@@ -4403,15 +4589,41 @@ function runTests(){
   {
     ok('T107 diag text', diagText({iw:932, ih:430, dpr:3, vw:932, vh:430, vs:1, cw:1398, ch:645, VW:1037, VH:540, SCALE:1.19})==='in 932x430 dpr 3 vv 932x430@1 cv 1398x645 view 1037x540 S 1.19');
 
+  // T109: escort engine — SECOND's waits, gates, movement, damage, save
+  {
+    const w=ESCORT[9].waits;
+    ok('T109a escort waits run west to east with a ladder level change',
+      w.length===4 && w[0].x<w[1].x && w[1].x<w[2].x && w[2].x<w[3].x && w[0].floorY===1010 && w[2].floorY===700 &&
+      ESCORT[9].gates.every(g=> g===null || !!CRACKS[g]));
+    const s=createState();
+    s.player.x=3400; s.player.y=954;
+    stepWorld(s, baseInp(), DT);
+    ok('T109b SECOND joins when Rei enters Area 9', s.second.state==='wait' && s.second.x===w[0].x && s.second.hp===3);
+    ok('T109c the corridor crack blocks his advance', secondCanAdvance(s)===false);
+    breakCrack('vault_mid');
+    ok('T109d a live enemy in the segment blocks him', (()=>{ const e=s.enemies.find(e=>e.id==='a1'); const ox=e.x; e.x=4100; e.floorY=1010; const blocked=!secondCanAdvance(s); e.x=ox; e.floorY=700; return blocked; })());
+    ok('T109e clear segment + broken crack lets him advance', secondCanAdvance(s)===true);
+    for(let i=0;i<60*20 && s.second.wait<1;i++) stepWorld(s, baseInp(), DT);
+    ok('T109f he runs the corridor to the ladder base on his own', s.second.wait===1 && s.second.state==='wait');
+    damageSecond(s, 100); s.second.invulnT=0; damageSecond(s, 100); s.second.invulnT=0;
+    ok('T109g damageSecond wounds him', s.second.hp===1 && !s.second.down);
+    damageSecond(s, 100);
+    ok('T109h the third hit downs him', s.second.down===true);
+    stepWorld(s, baseInp(), DT);
+    ok('T109i a downed SECOND restarts the escort at his last wait point',
+      s.justSecondDown===true && s.second.hp===3 && !s.second.down && s.second.wait===1 && s.player.hp===s.player.maxHp);
+    const d=serialize(s); const s2=createState(); applySave(s2, d);
+    ok('T109j save round-trips his wait point and cleared9', s2.second.wait===1 && s2.cleared9===false);
+  }
   // T108: map diagram data (v0.19.0)
   {
     const ids=MAP_NODES.map(n=>n.id).sort((a,b)=>a-b).join(',');
-    ok('T108a map nodes are areas 1..8', ids==='1,2,3,4,5,6,7,8', ids);
+    ok('T108a map nodes are areas 1..9', ids==='1,2,3,4,5,6,7,8,9', ids);
     const valid=new Set(MAP_NODES.map(n=>n.id));
     ok('T108b edges reference valid areas', MAP_EDGES.every(e=>valid.has(e[0])&&valid.has(e[1])));
     ok('T108c gate positions cover every gate', GATES.every(g=>!!MAP_GATE_POS[g.id]));
     ok('T108d shafts and stations are 7 each', MAP_SHAFTS.length===7 && MAP_STATIONS.length===7);
-    ok('T108e areaIdAt spot checks', areaIdAt(133,616)===1 && areaIdAt(-1500,600)===2 && areaIdAt(6000,1750)===3 && areaIdAt(15000,1750)===4 && areaIdAt(8000,2400)===5 && areaIdAt(26000,2400)===6 && areaIdAt(38000,1450)===7 && areaIdAt(44000,3300)===8);
+    ok('T108e areaIdAt spot checks', areaIdAt(133,616)===1 && areaIdAt(-1500,600)===2 && areaIdAt(6000,1750)===3 && areaIdAt(15000,1750)===4 && areaIdAt(8000,2400)===5 && areaIdAt(26000,2400)===6 && areaIdAt(38000,1450)===7 && areaIdAt(44000,3300)===8 && areaIdAt(7000,672)===9 && areaIdAt(4000,982)===9);
   }
   }
   // T80: swimming into the sunken hold reaches the max-HP cache
@@ -4683,7 +4895,7 @@ function runTests(){
 const __host = (typeof window!=='undefined') ? window : globalThis;
 __host.__RL = { createState, stepWorld, stepPlayer, playerShoot, playerCovered, gateStatus,
   serialize, applySave, runTests, applyPadInput, ENEMY_DEFS, LADDERS, DASH_ITEM, WALL_ITEM, LISTENING_POST,
-  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, gradeCharPixel, gradeCharPixels, shadowGroundY, fitView, weaponChipText, diagText, MAP_NODES, MAP_EDGES, MAP_STATIONS, MAP_SHAFTS, MAP_GATE_POS, areaIdAt, areaCleared, rgbToHsv, groundFracFromRows, agentScaleK, duckSquash, latchWater, SNIPER_FRAMES, sniperFrameFor };
+  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, gradeCharPixel, gradeCharPixels, shadowGroundY, fitView, weaponChipText, diagText, MAP_NODES, MAP_EDGES, MAP_STATIONS, MAP_SHAFTS, MAP_GATE_POS, areaIdAt, areaCleared, rgbToHsv, groundFracFromRows, agentScaleK, duckSquash, latchWater, SNIPER_FRAMES, sniperFrameFor, ESCORT, escortAreaAt, secondRect, damageSecond, secondCanAdvance, stepSecond };
 if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
