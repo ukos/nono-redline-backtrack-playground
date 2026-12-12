@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.21.0)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.22.0)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -166,7 +166,7 @@
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button>
     <button class="btn" id="btn-resume">▶ つづける</button></div>
-    <div id="version">prototype v0.21.0</div>
+    <div id="version">prototype v0.22.0</div>
   </div>
 
   <pre id="testout"></pre>
@@ -181,7 +181,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.21.0
+   REDLINE AGENT — Backtrack Protocol  prototype v0.22.0
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
@@ -684,6 +684,76 @@ const ESCORT = {
   9: { waits:[ {x:3450, floorY:1010}, {x:4800, floorY:1010}, {x:9900, floorY:700}, {x:11750, floorY:700} ],
        gates:[ 'vault_mid', null, null ] },
 };
+/* ---- Tracker AI (design step 2): a hand-written teacher rule, distilled
+   into a small MLP whose weights ship as a fixed cartridge. The net only
+   picks an action primitive + two bounded corrections; rules clamp it. */
+const TRACKER_PRIMS = ['advance','flank','wait','feint','call'];
+function trackerTeacher(x){
+  const dom=x[0], hide=x[1], noise=x[2], dS=x[3], dR=x[4], exp=x[5], allies=x[6], hp=x[7], dodge=x[8], tempo=x[9];
+  const adv  = 0.25 + 0.9*exp*(1-Math.abs(dS-0.35)) - 0.5*hide + 0.2*(1-dS);
+  const flank= 0.15 + 0.85*hide + 0.55*Math.abs(dodge-0.5)*2 + 0.35*Math.min(1, allies*1.4) - 0.2*exp;
+  const wait = 0.10 + 0.80*hide*(1-noise) + 0.45*(1-hp) + 0.20*(1-exp);
+  const feint= 0.12 + 0.60*tempo + 0.50*(1-dR) + 0.25*noise;
+  let call   = -0.40 + 0.90*(1-allies)*exp + 0.40*dS - 0.30*hide;
+  if(allies>=0.74) call = -1.2;   // 3+ allies near: never call for more
+  const sc=[adv,flank,wait,feint,call], mx=Math.max.apply(null, sc);
+  const ex=sc.map(v=>Math.exp((v-mx)/0.35)), sum=ex.reduce((a,b)=>a+b,0);
+  return { probs: ex.map(v=>v/sum),
+           aimLead: Math.max(-60, Math.min(60, (dom-0.5)*2*(1-tempo)*55)),
+           diffCoef: Math.max(0.85, Math.min(1.15, 1 + 0.12*(exp-hide))) };
+}
+/* cartridge tracker-cart-v1: distilled from trackerTeacher by train-tracker.mjs
+   (20,040 samples, teacher agreement 0.967, lead MAE 1.1px — audited in T110) */
+let TRACKER_CART = {"W1":[[0.0903,-0.0954,-0.0495,0.0276,-0.0373,0.2261,-0.921,0.0873,-0.1017,0.0149],[0.0029,0.0435,0.0622,-1.9495,-0.0225,-0.4031,-0.0007,-0.099,0.0145,0.0201],[0.1428,-0.4239,0.0865,-0.0194,-0.0117,0.0377,0.038,-0.1342,-0.4906,0.0008],[-0.0029,0.8305,-0.8274,-0.0128,-0.0183,0.0171,0.0052,-0.0828,-0.0128,0.0021],[-0.3279,-0.3691,0.0458,0.0428,0.101,0.0828,-0.0789,-0.1375,-0.2715,-0.0656],[0.0064,0.0027,0.0009,-0.0007,0.0057,0.0028,-0.0244,0.0002,-3.8724,-0.0004],[0.0184,0.1663,0.0027,0.0021,0.1844,-0.3347,-0.0634,-0.135,-0.0392,-0.2176],[0.939,0.006,0.0026,0.0013,0.0015,0.0009,0.0088,-0.0001,0.0024,1.2634],[-0.0054,0.1032,0.154,1.9169,-0.068,-0.3034,-0.0426,-0.2208,0.0143,0.029],[-0.0321,-0.0557,0.0117,0.0345,0.0506,0.1086,2.9918,-0.0239,0.0598,-0.0079],[-0.8961,0.0009,0.0014,-0.0005,0.0011,-0.0007,0.0014,0.0004,-0.0022,1.2079],[0.081,-0.08,-0.0897,0.0043,0.2079,0.2596,-0.0275,-0.0331,0.4237,-0.2657]],"b1":[0.0108,0.706,0.391,-0.6446,0.4939,0.9542,0.2701,-0.1237,-0.6994,-0.8619,0.7827,-0.2212],"W2":[[-0.8977,-2.3867,2.8747,-0.4522,0.8905,-0.7494,-0.4837,-0.2172,-2.9004,0.0556,0.0152,0.6822],[-1.8917,0.5462,-2.968,-0.6173,-1.7318,1.3337,0.8948,-0.0972,0.3874,0.397,0.1964,1.3293],[-1.3182,0.5555,2.7423,2.7417,0.618,-0.7915,1.5967,-0.0725,0.4265,0.0065,0.1886,0.2544],[-0.6758,0.5688,1.2937,-0.6563,-0.7881,-0.7777,-2.564,-0.0946,0.4369,0.0539,0.1904,-2.6274],[11.2083,0.4958,-0.7308,-0.6772,2.229,-0.7947,2.5565,-0.0175,0.7143,3.794,0.1955,-0.2665]],"b2":[-1.6989,0.7823,0.9883,0.0492,-1.1658],"W3":[[-0.1054,0.0011,-0.6594,0.0102,0.7885,-0.0011,-0.1443,1.533,-0.0216,-0.0098,-1.6121,-0.2872],[0.0846,-0.0037,0.8124,-0.03,0.5701,0.0011,-1.5541,0.0044,-0.0074,0.0094,0.0038,1.1575]],"b3":[0.028,0.069]};
+function trackerInfer(x){
+  const C=TRACKER_CART;
+  if(x && x.length===10 && x.every(isFinite)){
+    const h=C.b1.map((b,i)=> Math.tanh(b + C.W1[i].reduce((a,w,j)=>a+w*x[j],0)));
+    const logits=C.b2.map((b,k)=> b + C.W2[k].reduce((a,w,j)=>a+w*h[j],0));
+    const mx=Math.max.apply(null, logits), ex=logits.map(v=>Math.exp(v-mx)), sum=ex.reduce((a,b)=>a+b,0);
+    const o1=C.b3[0] + C.W3[0].reduce((a,w,j)=>a+w*h[j],0);
+    const o2=C.b3[1] + C.W3[1].reduce((a,w,j)=>a+w*h[j],0);
+    const out={ probs: ex.map(v=>v/sum), aimLead: 60*Math.tanh(o1), diffCoef: 1+0.15*Math.tanh(o2) };
+    if(out.probs.every(isFinite) && isFinite(out.aimLead) && isFinite(out.diffCoef)) return out;
+  }
+  const t=trackerTeacher((x && x.length===10)? x.map(v=>isFinite(v)? v: 0.5): [0.5,0,0,0.5,0.5,1,0,1,0.5,0]);
+  return { probs:t.probs, aimLead:t.aimLead, diffCoef:t.diffCoef, fallback:true };
+}
+function trackerFeatures(s, e){
+  const p=s.player, sc=s.second;
+  const escort = !!(sc && sc.area===9 && !sc.down && (sc.state==='run'||sc.state==='wait'));
+  const tx = escort? sc.x+13 : p.x+P_W/2, ty = escort? sc.y+28 : p.y+pH(p)/2;
+  const tvx = escort? sc.vx : p.vx;
+  const hidden = escort? (sc.state==='wait') : (p.crouch || p.prone);
+  e.hist = e.hist || [];
+  e.hist.push({t:s.t, x:tx, hidden: hidden?1:0, vx:tvx});
+  while(e.hist.length && e.hist[0].t < s.t-3) e.hist.shift();
+  const tr=e.hist, first=tr[0]||{x:tx,t:s.t}, span=Math.max(0.25, s.t-first.t);
+  const dom = Math.max(-1, Math.min(1, (tx-first.x)/(220*span)));
+  const hide = tr.reduce((a,r)=>a+r.hidden,0)/tr.length;
+  const erF=enemyRect(e), ecx=erF.x+13, ecy=erF.y+24;
+  let noise=0;
+  for(const n of (s.noiseEvents||[])){
+    const d=Math.hypot(n.x-ecx, n.y-ecy);
+    noise=Math.max(noise, Math.max(0, 1-(s.t-n.t)/1.5) * (d<700? 1: 0.3));
+  }
+  const dS = Math.min(1, Math.hypot(tx-ecx, ty-ecy)/1200);
+  const dR = Math.min(1, Math.hypot(p.x+P_W/2-ecx, p.y+28-ecy)/1200);
+  let allies=0; for(const o of s.enemies){ if(o!==e && o.alive && Math.abs(o.x-e.x)<600) allies++; }
+  let db=0, dn=0, rev=0, prevSign=0;
+  for(const r of tr){ const sg=Math.sign(r.vx||0); if(sg){ db+=sg; dn++; if(prevSign && sg!==prevSign) rev++; prevSign=sg; } }
+  const dodge = dn? db/dn : 0;
+  return [ (dom+1)/2, hide, Math.min(1,noise), dS, dR, hidden?0:1, Math.min(1, allies/4),
+           Math.max(0, Math.min(1, e.hp/2)), (dodge+1)/2, Math.min(1, rev/4) ];
+}
+function trackerTryCall(s, e){
+  let allies=0; for(const o of s.enemies){ if(o!==e && o.alive && Math.abs(o.x-e.x)<900) allies++; }
+  if(allies>=4) return false;
+  if(s.t-(e.lastCall===undefined? -99: e.lastCall) < 6) return false;
+  e.lastCall=s.t; s.trackerCalls=(s.trackerCalls||0)+1;
+  for(const o of s.enemies){ if(o!==e && o.alive && Math.abs(o.x-e.x)<900){ o.aimT=Math.max(o.aimT||0, 0.75); o.fireT=Math.min((o.fireT===undefined? 9: o.fireT), 0.1); } }
+  return true;
+}
 function escortAreaAt(pcx, pcy){ return (pcx>3260 && pcx<12400 && pcy<1450)? 9: 0; }
 function secondRect(sc){ return {x:sc.x, y:sc.y, w:26, h:56}; }
 function damageSecond(s, kx){
@@ -864,7 +934,7 @@ function createState(){
     crumbles: CRUMBLES.map(c=>({ ...c, phase:'idle', t:0 })),
     explored:{}, gatesSeen:{}, pickups: PICKUPS.map(p=>({...p})),
     stations:{}, cleared8:false, stationSeen:false, atStation:null,
-    saveFlashT:0, clearShown:false,
+    saveFlashT:0, clearShown:false, noiseEvents:[], trackerCalls:0,
     second:{ area:9, wait:0, x:0, y:0, vx:0, vy:0, hp:3, state:'idle', mode:'walk', lad:null, dir:1, invulnT:0, animT:0, onGround:false, down:false },
     cleared9:false, justCleared9:false, justSecondJoined:false, justSecondDown:false, justSecondWait:false,
   };
@@ -1396,6 +1466,7 @@ function playerShoot(s){
   if(p.shootCd>0 || p.climb) return null;
   p.shootCd=0.22; p.muzzleT=0.07;
   const {x:mx, y:my} = muzzlePos(p);
+  s.noiseEvents.push({x:mx, y:my, t:s.t}); if(s.noiseEvents.length>24) s.noiseEvents.shift();
   if(p.prone && p.aimLock){
     // lock-aim: a free ray along the aim angle — no auto-target
     const dx=Math.cos(p.aimAng)*p.face, dy=-Math.sin(p.aimAng);
@@ -1447,7 +1518,7 @@ function playerShoot(s){
 const DEATH_PATTERNS=['back','fwd','side'];
 function startDeath(e){
   e.dead=true; e.deathT=0;
-  if(e.type==='agent'||e.type==='heavy'||e.type==='launcher'||e.type==='runner'){
+  if(e.type==='agent'||e.type==='heavy'||e.type==='launcher'||e.type==='runner'||e.type==='tracker'){
     let sum=0; for(const ch of e.id) sum+=ch.charCodeAt(0);
     e.deathPattern=DEATH_PATTERNS[sum%3];
   }
@@ -1499,7 +1570,52 @@ function stepEnemies(s, dt){
       continue;
     }
     const er=enemyRect(e), ecx=er.x+13, ecy=er.y+24;
-    if(e.type==='agent'){
+    if(e.type==='tracker'){
+      // pursuer (HP2): re-reads the mark every 0.25s through the cartridge
+      // net; the primitive it picks drives its movement and fire.
+      e.decT=(e.decT||0)-dt;
+      if(!e.ai || e.decT<=0){
+        const out=trackerInfer(trackerFeatures(s, e));
+        let prim=TRACKER_PRIMS[out.probs.indexOf(Math.max.apply(null, out.probs))];
+        e.primT=(e.primT||0)+0.25;
+        if(e.ai && prim!==e.ai.prim){
+          const curP=out.probs[TRACKER_PRIMS.indexOf(e.ai.prim)];
+          if(e.primT<0.8 && out.probs[TRACKER_PRIMS.indexOf(prim)] < curP+0.08) prim=e.ai.prim;  // hysteresis
+          else e.primT=0;
+        }
+        e.ai={ prim:prim, probs:out.probs, aimLead:out.aimLead, diffCoef:out.diffCoef };
+        e.decT=0.25;
+      }
+      const ai=e.ai, scT=s.second;
+      const escortT = !!(scT && scT.area===9 && !scT.down && (scT.state==='run'||scT.state==='wait'));
+      const tx = escortT? scT.x+13 : pcx, ty = escortT? scT.y+28 : pcy;
+      const dxT=tx-ecx, speed=82*ai.diffCoef;
+      let want=0;
+      if(ai.prim==='advance') want=Math.sign(dxT)*speed;
+      else if(ai.prim==='flank'){
+        if(!e.flankSide) e.flankSide = ecx<tx? -1: 1;
+        const fx=tx + e.flankSide*430;
+        want = Math.abs(fx-ecx)<30? 0: Math.sign(fx-ecx)*speed;
+      }
+      else if(ai.prim==='feint') want=(ecx<tx? -1: 1)*speed*0.8;
+      else if(ai.prim==='call'){ trackerTryCall(s, e); want=Math.sign(dxT)*speed*0.6; }
+      // route clamp: never stray more than ~1000px from the mark
+      if(want!==0 && Math.abs(ecx+want*dt-tx)>1000 && Math.sign(want)===Math.sign(ecx-tx)) want=0;
+      e.x += want*dt; e.walkT += Math.abs(want)*dt*0.045;
+      if(e.x<e.minX) e.x=e.minX; if(e.x>e.maxX) e.x=e.maxX;
+      e.moving = want!==0;
+      e.dir = dxT<0? -1: 1;
+      const seesT = Math.abs(dxT)<560 && Math.abs(ty-ecy)<140 && !losBlocked(ecx,ecy,tx,ty,true);
+      if(seesT && !p.dead){
+        e.aimT+=dt; e.fireT-=dt;
+        if(e.aimT>0.6 && e.fireT<=0){
+          e.fireT=1.4;
+          const leadX = ai.aimLead + (escortT? scT.vx: p.vx)*Math.abs(dxT)/540*0.5;
+          const a=Math.atan2(ty-ecy, (tx+leadX)-ecx);
+          s.bullets.push({x:ecx+e.dir*16, y:ecy, vx:Math.cos(a)*540, vy:Math.sin(a)*540, t:1.6});
+        }
+      } else { e.aimT=0; e.fireT=Math.max(e.fireT||0, 0.3); }
+    } else if(e.type==='agent'){
       // target: Rei, unless SECOND is the nearer visible mark (a waiting
       // SECOND is crouched behind cover and only spotted up close)
       let tcx=pcx, tcy=pcy;
@@ -1630,6 +1746,7 @@ function stepEnemies(s, dt){
     const hitS = !!sr && b.x>sr.x&&b.x<sr.x+sr.w&&b.y>sr.y&&b.y<sr.y+sr.h;
     if(b.rocket && (hitWall || hitP || hitS || b.t<=0)){
       s.booms.push({x:b.x, y:b.y, t:0.35});
+      s.noiseEvents.push({x:b.x, y:b.y, t:s.t}); if(s.noiseEvents.length>24) s.noiseEvents.shift();
       if(!s.player.dead && Math.hypot(pcx-b.x, pcy-b.y)<82) damagePlayer(s, (pcx<b.x?-260:260));
       if(sr && Math.hypot(sr.x+13-b.x, sr.y+28-b.y)<82) damageSecond(s, (sr.x+13<b.x?-200:200));
       CARS.forEach((c,ci)=>{ if(c.w>0 && b.x>c.x-48 && b.x<c.x+c.w+48 && b.y>c.y-48 && b.y<c.y+c.h+48){ if(destroyCar(ci)) s.dirty=true; } });
@@ -1864,7 +1981,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=489';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=490';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -2858,6 +2975,11 @@ function drawWorld(s, dt){
       const er3=enemyRect(e);
       for(let i=0;i<3;i++){ ctx.fillStyle= i<e.hp? '#ff5f4d':'rgba(255,95,77,0.25)'; ctx.fillRect(er3.x+2+i*9, er3.y-66, 7, 5); }
     }
+    if(e.alive && e.type==='tracker'){
+      const er4=enemyRect(e);
+      ctx.fillStyle='#ff9a3c'; ctx.fillRect(er4.x+2, er4.y+16, 22, 5);   // orange armband
+      ctx.fillStyle='#ff3c3c'; ctx.beginPath(); ctx.arc(er4.x+13, er4.y-9+Math.sin(s.t*6)*1.5, 2.6, 0, 7); ctx.fill();   // sensor eye
+    }
   }
   // sniper lasers
   for(const e of s.enemies){
@@ -3279,7 +3401,7 @@ function sfxSnap(s){
     booms:s.booms.length, splashes:s.splashes.length, knifeKind:p.knifeKind,
     dashT:p.dashT, airDashT:p.airDashT||0, wire:!!p.wireState, ground:!!p.onGround, vy:p.vy,
     cracks:brokenCrackIds().length, clearedMask:sfxClearedMask(s), warnN, safe:!!s.inSafeHouse,
-    secondHp:s.second? s.second.hp: 3, secondWait:s.second? s.second.wait: 0 };
+    secondHp:s.second? s.second.hp: 3, secondWait:s.second? s.second.wait: 0, trackerCalls:s.trackerCalls||0 };
 }
 function sfxTick(pre, s, dt){
   const p=s.player;
@@ -3322,6 +3444,7 @@ function sfxTick(pre, s, dt){
   if(!pre.safe && s.inSafeHouse) sfx('rest',{vol:0.8});
   if(s.second && s.second.hp<pre.secondHp) sfx('hurt',{rate:1.25, vol:0.8});
   if(s.second && s.second.wait>pre.secondWait) sfx('ui_next',{vol:0.6});
+  if((s.trackerCalls||0)>pre.trackerCalls) sfx('beep',{vol:0.7});
 }
 
 // ===== BGM: additive-organ synth (Toccata, Areas 7-8) =====
@@ -4615,6 +4738,55 @@ function runTests(){
     const d=serialize(s); const s2=createState(); applySave(s2, d);
     ok('T109j save round-trips his wait point and cleared9', s2.second.wait===1 && s2.cleared9===false);
   }
+  // T110: tracker AI — cartridge audit + behaviour
+  {
+    const C=TRACKER_CART;
+    ok('T110a cartridge shapes (10->12->5+2)',
+      C.W1.length===12 && C.W1.every(r=>r.length===10) && C.b1.length===12 &&
+      C.W2.length===5 && C.W2.every(r=>r.length===12) && C.b2.length===5 &&
+      C.W3.length===2 && C.W3.every(r=>r.length===12) && C.b3.length===2);
+    let lcg=987654321; const lrnd=()=>{ lcg=(lcg*1103515245+12345)%2147483648; return lcg/2147483648; };
+    let finite=true, sums=true, clamps=true, agree=0; const dom=[0,0,0,0,0]; const M=2000;
+    for(let i=0;i<M;i++){
+      const x=Array.from({length:10}, lrnd);
+      const o=trackerInfer(x), t=trackerTeacher(x);
+      if(!o.probs.every(isFinite) || !isFinite(o.aimLead) || !isFinite(o.diffCoef)) finite=false;
+      const sm=o.probs.reduce((a,b)=>a+b,0); if(Math.abs(sm-1)>0.02) sums=false;
+      if(o.aimLead<-60.001 || o.aimLead>60.001 || o.diffCoef<0.849 || o.diffCoef>1.151) clamps=false;
+      const am=a=>a.indexOf(Math.max.apply(null,a));
+      if(am(o.probs)===am(t.probs)) agree++;
+      if(Math.max.apply(null,o.probs)>0.98) dom[am(o.probs)]++;
+    }
+    ok('T110b audit: outputs finite, probabilities sum to 1', finite && sums);
+    ok('T110c audit: corrections stay inside their clamps', clamps);
+    ok('T110d audit: no primitive saturates the input space', dom.every(d=> d/M < 0.5), 'max share '+(Math.max.apply(null,dom)/M).toFixed(2));
+    ok('T110e audit: the net agrees with its teacher', agree/M >= 0.85, 'agreement '+(agree/M).toFixed(3));
+    const fb=trackerInfer([NaN,0,0,0,0,0,0,0,0,0]);
+    ok('T110f NaN input falls back to the teacher, still finite', fb.fallback===true && fb.probs.every(isFinite));
+    // call gate
+    const s=createState();
+    const trk={id:'tT', type:'tracker', x:8000, minX:7000, maxX:11000, floorY:700, hp:2, alive:true, dir:-1, aimT:0, fireT:0, warnT:0, walkT:0, moving:true, dead:false, deathT:0, deathPattern:null};
+    s.enemies.push(trk);
+    const near=['a22','a23','a24','L6'].map(id=>s.enemies.find(e=>e.id===id));
+    near.forEach(e=>{ e.x=8300; });
+    s.enemies.find(e=>e.id==='s9').x=8400;
+    ok('T110g call is refused with 4+ allies near', trackerTryCall(s, trk)===false);
+    near.forEach(e=>{ e.x=e.id==='a22'? 6200: e.id==='a23'? 7200: e.id==='a24'? 11000: 11600; });
+    s.enemies.find(e=>e.id==='s9').x=10950;
+    ok('T110h call fires when allies are few, then cools down',
+      trackerTryCall(s, trk)===true && s.trackerCalls===1 && trackerTryCall(s, trk)===false);
+    // behaviour: a tracker posted on the back street reads the waiting SECOND
+    const s2=createState(); const q=s2.player;
+    q.x=6000; q.y=644; q.maxHp=99; q.hp=99;
+    s2.second.state='wait'; s2.second.wait=2; s2.second.x=9900; s2.second.y=644;
+    const t2={id:'tT2', type:'tracker', x:8300, minX:7000, maxX:11000, floorY:700, hp:2, alive:true, dir:-1, aimT:0, fireT:0, warnT:0, walkT:0, moving:true, dead:false, deathT:0, deathPattern:null};
+    s2.enemies.push(t2);
+    let maxBullets=0, primSeen='';
+    for(let i=0;i<60*12;i++){ stepWorld(s2, baseInp(), DT); maxBullets=Math.max(maxBullets, s2.bullets.length); if(t2.ai) primSeen=t2.ai.prim; }
+    ok('T110i tracker acts on its read: moves and/or fires, stays on the mark',
+      isFinite(t2.x) && Math.abs(t2.x-9900)<=1150 && (Math.abs(t2.x-8300)>150 || maxBullets>0) && TRACKER_PRIMS.includes(primSeen),
+      'x='+Math.round(t2.x)+' prim='+primSeen+' bullets='+maxBullets);
+  }
   // T108: map diagram data (v0.19.0)
   {
     const ids=MAP_NODES.map(n=>n.id).sort((a,b)=>a-b).join(',');
@@ -4895,7 +5067,7 @@ function runTests(){
 const __host = (typeof window!=='undefined') ? window : globalThis;
 __host.__RL = { createState, stepWorld, stepPlayer, playerShoot, playerCovered, gateStatus,
   serialize, applySave, runTests, applyPadInput, ENEMY_DEFS, LADDERS, DASH_ITEM, WALL_ITEM, LISTENING_POST,
-  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, gradeCharPixel, gradeCharPixels, shadowGroundY, fitView, weaponChipText, diagText, MAP_NODES, MAP_EDGES, MAP_STATIONS, MAP_SHAFTS, MAP_GATE_POS, areaIdAt, areaCleared, rgbToHsv, groundFracFromRows, agentScaleK, duckSquash, latchWater, SNIPER_FRAMES, sniperFrameFor, ESCORT, escortAreaAt, secondRect, damageSecond, secondCanAdvance, stepSecond };
+  STATIONS, stationAt, trainRide, TOCCATA_NOTES, TOCCATA_LEN, bgmTrackFor, createTitleGate, bgmWanted, correctSuitPixels, gradeCharPixel, gradeCharPixels, shadowGroundY, fitView, weaponChipText, diagText, MAP_NODES, MAP_EDGES, MAP_STATIONS, MAP_SHAFTS, MAP_GATE_POS, areaIdAt, areaCleared, rgbToHsv, groundFracFromRows, agentScaleK, duckSquash, latchWater, SNIPER_FRAMES, sniperFrameFor, ESCORT, escortAreaAt, secondRect, damageSecond, secondCanAdvance, stepSecond, TRACKER_PRIMS, trackerTeacher, trackerInfer, trackerFeatures, trackerTryCall, getTrackerCart:()=>TRACKER_CART, setTrackerCart:(c)=>{ TRACKER_CART=c; } };
 if(IS_BROWSER && location.search.includes('test=1')){
   const r=runTests();
   const el=document.getElementById('testout');
