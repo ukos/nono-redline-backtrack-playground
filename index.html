@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>REDLINE AGENT — Backtrack Protocol (prototype v0.22.0)</title>
+<title>REDLINE AGENT — Backtrack Protocol (prototype v0.23.0)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -166,7 +166,7 @@
     <img src="logo.jpg" alt="REDLINE AGENT — Backtrack Protocol">
     <div id="start-box"><button class="btn" id="btn-start">▶ はじめる</button>
     <button class="btn" id="btn-resume">▶ つづける</button></div>
-    <div id="version">prototype v0.22.0</div>
+    <div id="version">prototype v0.23.0</div>
   </div>
 
   <pre id="testout"></pre>
@@ -181,15 +181,15 @@
 <script>
 'use strict';
 /* =====================================================================
-   REDLINE AGENT — Backtrack Protocol  prototype v0.22.0
+   REDLINE AGENT — Backtrack Protocol  prototype v0.23.0
    Single-file Metroidvania slice: Areas 1–8 (the front half; hub = Area 8 station)
    Core logic (world/physics/combat/gates/save) is DOM-free so it can be
    exercised headlessly via window.__RL.runTests() (open with ?test=1).
    ===================================================================== */
 
 /* ---------------- World data ---------------- */
-const WORLD_W = 45200, WORLD_H = 3560, WORLD_MIN_X = -2640;
-const ROOM_W = 480, ROOM_H = 270, ROOM_COLS = 100, ROOM_ROWS = 14, MAP_OFF_X = 2640;
+const WORLD_W = 56200, WORLD_H = 3560, WORLD_MIN_X = -2640;
+const ROOM_W = 480, ROOM_H = 270, ROOM_COLS = 123, ROOM_ROWS = 14, MAP_OFF_X = 2640;
 const SAVE_KEY = 'redline-backtrack-save-v1';
 
 // Solid slabs: roofs, grounds, walls. {x,y,w,h}
@@ -203,7 +203,7 @@ const SOLIDS = [
   {x:-700, y:1010, w:540, h:70},
   // gear cave: shaft walls + cave floor (the only exit is wall-kicking up the shaft)
   {x:-1590, y:700, w:30, h:310}, {x:-1460, y:700, w:30, h:310},
-  {x:-1730, y:790, w:30, h:220}, {x:-1330, y:790, w:30, h:220},
+  {x:-1730, y:790, w:30, h:80}, {x:-1730, y:870, w:30, h:140, crack:'post_door'}, {x:-1330, y:790, w:30, h:220},   // west wall's lower half is the comms-facility door (Area 10)
   {x:-1700, y:1010, w:205, h:70}, {x:-1465, y:1010, w:135, h:70},   // gear cave floor (gap = the hub shaft hatch)
   // big-tree chimney: trunk (west) + rock (east), the 96px gap between them
   // is the chimney. The rock is split into two pieces with a walk-through
@@ -230,7 +230,20 @@ const SOLIDS = [
   {x:3350, y:420, w:700, h:26},           // B4 (sniper perch)
   {x:4400, y:460, w:500, h:26},           // B5
   // world edge walls
-  {x:-2680, y:0, w:40, h:3560}, {x:12400, y:0, w:40, h:1080}, {x:45200, y:0, w:40, h:3560},   // city east edge moved in v0.21.0 (Area 9 street)
+  {x:-2680, y:0, w:40, h:3560}, {x:12400, y:0, w:40, h:1080}, {x:56200, y:0, w:40, h:3560},   // east edge moved in v0.23.0 (Area 11)
+  // Area 10 (jungle comms facility, escort arc): a stairwell room west of
+  // the gear cave at cave level, a ladder shaft, and the facility below
+  {x:-2100, y:790, w:370, h:40},                        // stairwell room ceiling
+  {x:-2130, y:790, w:30, h:270},                        // stairwell room west wall
+  {x:-2100, y:1010, w:240, h:50}, {x:-1790, y:1010, w:90, h:50},   // room floor (gap = the shaft)
+  {x:-2660, y:1260, w:800, h:50}, {x:-1790, y:1260, w:110, h:50},  // facility ceiling (gap = the shaft)
+  {x:-2660, y:1500, w:980, h:80},                       // facility floor
+  {x:-2250, y:1310, w:36, h:120}, {x:-1950, y:1310, w:36, h:120},  // machine-room partitions (low door gaps)
+  {x:-1790, y:1400, w:110, h:100}, {x:-2180, y:1400, w:140, h:100},  // raised machine platforms: his first two waits sit on these, so the partitions themselves cut the shot lines from the next rooms
+  // Area 11 (ECB ground exit, escort arc): forecourt + exit hall + vehicle gate
+  {x:45200, y:2380, w:11000, h:600},                    // forecourt ground (top 2380)
+  {x:47800, y:2060, w:60, h:180}, {x:51040, y:2060, w:60, h:180}, {x:47600, y:2020, w:3500, h:40},   // exit hall lintel walls (doorways open below) + roof
+  {x:53100, y:1960, w:250, h:180}, {x:53200, y:2140, w:50, h:240, crack:'ecb_gate'},                 // vehicle gate lintel + shutter crack
   // Area 9 (central bank back streets, escort arc): service corridor under
   // the street east of the vault, a ladder shaft, and the back street above
   {x:3260, y:1010, w:2020, h:70},                       // corridor floor
@@ -252,7 +265,10 @@ const SOLIDS = [
   // ---- under-city fill (Area 3/4 ceiling slab, y1080..1220; gap = entry shaft) ----
   {x:-200, y:1080, w:808, h:140}, {x:718, y:1080, w:132, h:140}, {x:880, y:1080, w:23160, h:140},
   // ---- under-jungle earth + under-desert earth (seal the void bands) ----
-  {x:-2680, y:1080, w:1020, h:1900}, {x:-1300, y:1080, w:1100, h:1900}, {x:11900, y:1860, w:2600, h:1120}, {x:14530, y:1860, w:9310, h:1120},   // earth fills (wells left at the jungle cave and the desert shaft)
+  {x:-2680, y:1080, w:820, h:180}, {x:-1790, y:1080, w:130, h:180},   // under-jungle fill, above the facility (gap = its ladder shaft)
+  {x:-1680, y:1260, w:20, h:320},                                     // fill strip east of the facility cavity
+  {x:-2680, y:1580, w:1020, h:1400},                                  // under-jungle fill, below the facility
+  {x:-1300, y:1080, w:1100, h:1900}, {x:11900, y:1860, w:2600, h:1120}, {x:14530, y:1860, w:9310, h:1120},   // earth fills (wells left at the jungle cave and the desert shaft)
   // ---- entry shaft walls (subway -> ruined building) ----
   {x:608, y:1080, w:40, h:270}, {x:678, y:1080, w:40, h:270},
   // ---- Area 3: ruined building (entry) ----
@@ -291,7 +307,9 @@ const SOLIDS = [
   // ---- Area 7: the bridge (deck top y1500, three breaks) ----
   {x:32600, y:1500, w:3400, h:60}, {x:36360, y:1500, w:3240, h:60},
   {x:40160, y:1500, w:2400, h:60}, {x:43320, y:1500, w:1629, h:60}, {x:44991, y:1500, w:209, h:60},   // deck4 (gap = tower shaft hatch)
-  {x:45080, y:900, w:120, h:2540},                                    // clock tower (its west face forms the shaft's east wall)
+  {x:45080, y:900, w:120, h:480}, {x:45080, y:1380, w:120, h:180, crack:'tower_e'}, {x:45080, y:1560, w:120, h:1880},   // clock tower (deck-level east door crack added in v0.23.0)
+  {x:45200, y:1500, w:300, h:40},                                     // tower east ledge
+  {x:45500, y:1690, w:280, h:750}, {x:45780, y:1880, w:280, h:560}, {x:46060, y:2070, w:280, h:370}, {x:46340, y:2260, w:280, h:180},   // descent steps to the ECB forecourt
   // ---- Area 8: the station + maintenance passage (floor top y3440) ----
   // One deep band under the whole world. The ceiling (y2980) is pierced
   // only at the seven shaft wells; every shaft is a ladder the whole way.
@@ -344,6 +362,7 @@ const LADDERS = [
   {x:918,  y:1420, w:30, h:360},   // building mid floor -> Area 3 ground (behind sniper)
   {x:4822, y:460, w:30, h:240},   // street -> B5 roof
   {x:4945, y:700, w:30, h:310},   // bank shaft: back street -> service corridor (Area 9)
+  {x:-1845, y:1010, w:30, h:490},   // comms facility shaft: stairwell room -> facility floor (Area 10)
   {x:660,  y:2320, w:30, h:360, exitX:724},   // Area 5 street -> entry roof (the way back up)
   {x:960,  y:1780, w:30, h:540},   // Area 3 ground -> Area 5 entry roof
   {x:11660, y:1780, w:30, h:900},   // Area 5 street -> Area 3 east ground
@@ -369,6 +388,7 @@ const CARS = [
   {x:8600, y:1662, w:250, h:118, c:'#71624a'}, {x:10600, y:1662, w:250, h:118, c:'#5a5148'},
   {x:34000, y:1382, w:250, h:118, c:'#5a6f8f'}, {x:38500, y:1382, w:250, h:118, c:'#7a4a4a'},
   {x:41500, y:1382, w:250, h:118, c:'#4f6152'}, {x:43600, y:1382, w:250, h:118, c:'#77684a'},  {x:6800, y:582, w:250, h:118, c:'#4a5568'}, {x:10200, y:582, w:250, h:118, c:'#5d5348'},   // Area 9 back street cover (appended: indices of older cars must not move)
+  {x:46500, y:2262, w:250, h:118, c:'#5a6f8f'}, {x:49500, y:2262, w:250, h:118, c:'#77684a'}, {x:52000, y:2262, w:250, h:118, c:'#4f6152'},   // Area 11 forecourt + hall cover
 ];
 // Cover props on roofs (AC units) — block shots geometrically
 const PROPS = [
@@ -413,6 +433,8 @@ function applyCars(idxs){ for(const i of (idxs||[])) destroyCar(i); }
 const SAFEHOUSE = {x:120, y:644, w:170, h:56};
 const SAFEHOUSES = [ SAFEHOUSE,
   {x:3400, y:954, w:170, h:56},   // Area 9: bank caretaker room (corridor)
+  {x:-1900, y:1444, w:170, h:56},   // Area 10: facility duty room
+  {x:46200, y:2324, w:170, h:56},   // Area 11: guard room (forecourt)
   {x:6600, y:1724, w:170, h:56},   // Area 3, west of the heavy arena
   {x:14500, y:1724, w:170, h:56},   // Area 4, west of the watchtower
   {x:8000, y:2264, w:170, h:56},   // Area 5, far roofs across the chasm
@@ -659,6 +681,15 @@ const ENEMY_DEFS = [
   {id:'a24', type:'agent', x:11000, minX:10600, maxX:11400, floorY:700},
   {id:'L6', type:'launcher', x:11600, minX:11300, maxX:11900, floorY:700, hp:2},
   {id:'s9', type:'sniper', x:10950, floorY:470, zone:{x0:9800, x1:12400, levelY:700}},
+  // Area 10 (escort arc): the comms facility — trackers debut here
+  {id:'t1', type:'tracker', x:-2150, minX:-2320, maxX:-1980, floorY:1500, hp:2},
+  {id:'t2', type:'tracker', x:-2500, minX:-2620, maxX:-2350, floorY:1500, hp:2},
+  {id:'a25', type:'agent', x:-2050, minX:-2200, maxX:-1960, floorY:1500},
+  // Area 11 (escort arc): the ECB ground exit — trackers + a launcher
+  {id:'a26', type:'agent', x:46800, minX:46000, maxX:47600, floorY:2380},
+  {id:'t3', type:'tracker', x:50500, minX:48800, maxX:51800, floorY:2380, hp:2},
+  {id:'L7', type:'launcher', x:54500, minX:53800, maxX:55200, floorY:2380, hp:2},
+  {id:'t4', type:'tracker', x:55500, minX:54800, maxX:56000, floorY:2380, hp:2},
 ];
 const GATES = [
   {id:'dash',    name:'⚡ ダッシュゲート（長い溝）', col:10, row:2, need:'DASH'},
@@ -666,6 +697,9 @@ const GATES = [
   {id:'breaker', name:'🧱 ヒビ壁（地下鉄・東〜金庫室）', col:11, row:3, need:'破砕弾'},
   {id:'vault_e', name:'🧱 ヒビ壁（金庫室・東〜銀行裏）', col:12, row:3, need:'破砕弾'},
   {id:'vault_mid', name:'🧱 ヒビ壁（銀行・サービス通路）', col:13, row:3, need:'破砕弾'},
+  {id:'post_door', name:'🧱 ヒビ壁（傍受小屋・奥〜通信施設）', col:14, row:3, need:'破砕弾'},
+  {id:'ecb_gate', name:'🧱 ヒビ壁（欧州中央銀行・車両ゲート）', col:15, row:3, need:'破砕弾'},
+  {id:'tower_e', name:'🧱 ヒビ壁（橋の塔・東扉）', col:16, row:3, need:'破砕弾'},
   {id:'shaft',   name:'🕳 装備ケーブの縦穴（ジャングル）', col:2, row:3, need:'壁蹴り'},
   {id:'road1',   name:'🧱 ヒビ壁（紛争地帯・直進路）', col:17, row:6, need:'破砕弾'},
   {id:'djump',   name:'⬆ 大段差（砂漠）', col:45, row:5, need:'二段ジャンプ'},
@@ -683,6 +717,10 @@ const GATES = [
 const ESCORT = {
   9: { waits:[ {x:3450, floorY:1010}, {x:4800, floorY:1010}, {x:9900, floorY:700}, {x:11750, floorY:700} ],
        gates:[ 'vault_mid', null, null ] },
+  10: { waits:[ {x:-1740, floorY:1400}, {x:-2100, floorY:1400}, {x:-2420, floorY:1500}, {x:-2560, floorY:1500} ],
+       gates:[ null, null, null ] },
+  11: { waits:[ {x:45400, floorY:1500}, {x:47300, floorY:2380}, {x:51500, floorY:2380}, {x:54800, floorY:2380} ],
+       gates:[ null, null, 'ecb_gate' ] },
 };
 /* ---- Tracker AI (design step 2): a hand-written teacher rule, distilled
    into a small MLP whose weights ship as a fixed cartridge. The net only
@@ -721,7 +759,7 @@ function trackerInfer(x){
 }
 function trackerFeatures(s, e){
   const p=s.player, sc=s.second;
-  const escort = !!(sc && sc.area===9 && !sc.down && (sc.state==='run'||sc.state==='wait'));
+  const escort = !!(sc && sc.area && !sc.down && (sc.state==='run'||sc.state==='wait'));
   const tx = escort? sc.x+13 : p.x+P_W/2, ty = escort? sc.y+28 : p.y+pH(p)/2;
   const tvx = escort? sc.vx : p.vx;
   const hidden = escort? (sc.state==='wait') : (p.crouch || p.prone);
@@ -754,11 +792,16 @@ function trackerTryCall(s, e){
   for(const o of s.enemies){ if(o!==e && o.alive && Math.abs(o.x-e.x)<900){ o.aimT=Math.max(o.aimT||0, 0.75); o.fireT=Math.min((o.fireT===undefined? 9: o.fireT), 0.1); } }
   return true;
 }
-function escortAreaAt(pcx, pcy){ return (pcx>3260 && pcx<12400 && pcy<1450)? 9: 0; }
+function escortAreaAt(pcx, pcy){
+  if(pcx>45300 && pcy>=2050) return 11;
+  if(pcx>-2660 && pcx<-1650 && pcy>800 && pcy<1600) return 10;
+  if(pcx>3260 && pcx<12400 && pcy<1450) return 9;
+  return 0;
+}
 function secondRect(sc){ return {x:sc.x, y:sc.y, w:26, h:56}; }
 function damageSecond(s, kx){
   const sc=s.second;
-  if(!sc || sc.area!==9 || sc.down || sc.invulnT>0) return;
+  if(!sc || !sc.area || sc.down || sc.state==='idle' || sc.state==='done' || sc.invulnT>0) return;
   sc.hp-=1; sc.invulnT=1.0; sc.vx=(kx||0);
   if(sc.hp<=0){ sc.down=true; }
 }
@@ -782,20 +825,25 @@ function secondCanAdvance(s){
    (cars) and gaps his stride can clear. If he ever falls far below his
    current wait point he scrambles back to it (failsafe, not a mechanic). */
 function stepSecond(s, dt){
-  const sc=s.second;
-  if(!sc || sc.area!==9 || sc.down) return;
-  const def=ESCORT[9], p=s.player;
+  const sc=s.second, p=s.player;
+  if(!sc || sc.down) return;
   sc.invulnT=Math.max(0, sc.invulnT-dt); sc.animT+=dt;
-  // activation: Rei has entered Area 9 and SECOND is not through yet
-  if(sc.state==='idle'){
-    if(escortAreaAt(p.x+P_W/2, p.y+28)===9 && !s.cleared9){
-      const w=def.waits[sc.wait];
-      sc.x=w.x; sc.y=w.floorY-56; sc.vx=0; sc.vy=0; sc.hp=3; sc.state='wait'; sc.dir=1;
-      s.justSecondJoined=true; s.dirty=true;
+  // activation: Rei enters an escort area whose turn has come (9 -> 10 -> 11)
+  if(sc.state==='idle' || sc.state==='done'){
+    const area=escortAreaAt(p.x+P_W/2, p.y+28);
+    const orderOk = area===9 || (area===10 && s.cleared9) || (area===11 && s.cleared10);
+    if(area && area!==sc.area || (area && sc.state==='idle' && orderOk)){
+      if(orderOk && !s['cleared'+area]){
+        sc.area=area;
+        sc.wait=(s.secondWaits && s.secondWaits[area]) || 0;
+        const w=ESCORT[area].waits[sc.wait];
+        sc.x=w.x; sc.y=w.floorY-56; sc.vx=0; sc.vy=0; sc.hp=3; sc.state='wait'; sc.dir=1;
+        s.justSecondJoined=true; s.dirty=true;
+      }
     }
-    return;
+    if(sc.state==='idle' || sc.state==='done') return;
   }
-  if(sc.state==='done') return;
+  const def=ESCORT[sc.area];
   if(sc.state==='wait'){
     sc.vx=0;
     if(secondCanAdvance(s)){ sc.state='run'; sc.mode='walk'; }
@@ -806,8 +854,9 @@ function stepSecond(s, dt){
   if(!T){ sc.state='done'; return; }
   const targetFloorY=T.floorY;
   if(sc.mode==='walk'){
-    // a ladder crossing is needed when the target floor differs
-    if(Math.abs(targetFloorY-(sc.y+56))>40){
+    // a ladder crossing is needed when he stands on his current wait
+    // floor and the target floor differs (never mid-hop or on a baffle)
+    if(sc.onGround && Math.abs((sc.y+56)-def.waits[sc.wait].floorY)<8 && targetFloorY<(sc.y+56)-40){   // ladders are for going UP; drops are always safe
       const lad=LADDERS.find(l=> (l.y<=Math.min(targetFloorY, sc.y+56)) && (l.y+l.h>=Math.max(targetFloorY, sc.y+56)) && Math.abs((l.x+15)-(sc.x+13))<1000);
       if(lad){ sc.mode='toLadder'; sc.lad=lad; }
     }
@@ -832,7 +881,9 @@ function stepSecond(s, dt){
     const dx=T.x-sc.x;
     if(Math.abs(dx)<9 && sc.onGround && Math.abs((sc.y+56)-targetFloorY)<8){
       sc.wait++; sc.vx=0;
-      if(sc.wait>=def.waits.length-1){ sc.state='done'; s.cleared9=true; s.justCleared9=true; }
+      if(!s.secondWaits) s.secondWaits={};
+      s.secondWaits[sc.area]=sc.wait;
+      if(sc.wait>=def.waits.length-1){ sc.state='done'; s['cleared'+sc.area]=true; s.justClearedArea=sc.area; }
       else { sc.state='wait'; s.justSecondWait=true; }
       s.dirty=true;
       return;
@@ -850,9 +901,10 @@ function stepSecond(s, dt){
     for(const r of ALL_SOLIDS){ if(r.w>0 && rectsOverlap({x:sc.x+2, y:ny, w:22, h:56}, r)){ if(sc.vy>0){ ny=r.y-56; landed=true; } else if(sc.vy<0){ ny=r.y+r.h; } sc.vy=0; } }
     sc.y=ny; sc.onGround=landed;
   }
-  // failsafe: fell far below the current wait point -> scramble back
-  const cw=def.waits[sc.wait];
-  if(sc.y > cw.floorY+500){ sc.x=cw.x; sc.y=cw.floorY-56; sc.vx=0; sc.vy=0; sc.state='wait'; sc.mode='walk'; }
+  // failsafe: fell far below the segment's lower floor -> scramble back
+  const cw=def.waits[sc.wait], tw=def.waits[sc.wait+1]||cw;
+  const refFloor=Math.max(cw.floorY, tw.floorY);
+  if(sc.y > refFloor+500){ sc.x=cw.x; sc.y=cw.floorY-56; sc.vx=0; sc.vy=0; sc.state='wait'; sc.mode='walk'; }
 }
 const MAP_NODES = [
   {id:2, x:78,  y:62,  icon:'🌴', name:'ジャングル',     color:'#7fae7a'},
@@ -863,9 +915,11 @@ const MAP_NODES = [
   {id:6, x:566, y:166, icon:'⚓', name:'コンテナ港',     color:'#7ac2d8'},
   {id:5, x:240, y:256, icon:'🕌', name:'中東の街並み',   color:'#c9a0d8'},
   {id:9, x:368, y:152, icon:'🏦', name:'中央銀行・裏通り', color:'#b8cf9a'},
+  {id:10, x:78, y:150, icon:'📡', name:'ジャングル通信施設', color:'#8fd8b0'},
+  {id:11, x:452, y:150, icon:'🏛', name:'欧州中央銀行・地上出口', color:'#d8c98f'},
   {id:8, x:320, y:316, icon:'🚉', name:'駅・地下通路',   color:'#a8b8d8', wide:true},
 ];
-const MAP_EDGES = [ [2,1],[1,3],[3,4],[3,5],[4,6],[6,7],[1,9] ]; // walk routes
+const MAP_EDGES = [ [2,1],[1,3],[3,4],[3,5],[4,6],[6,7],[1,9],[2,10],[7,11] ]; // walk routes
 // station dots on the Area 8 strip, west to east (geographic order)
 const MAP_STATIONS = [
   {id:'jungle', x:200, label:'ジャングル'}, {id:'city', x:270, label:'都会'},
@@ -882,8 +936,11 @@ const MAP_GATE_POS = {
   shaft:{node:2, dx:47, dy:19}, road1:{edge:[3,4]}, djump:{node:4, dx:47, dy:-19},
   wire:{node:5, dx:47, dy:-19}, dive:{node:6, dx:47, dy:19}, airdash:{node:7, dx:47, dy:-19},
   vault_e:{edge:[1,9]}, vault_mid:{node:9, dx:-47, dy:19},
+  post_door:{edge:[2,10]}, ecb_gate:{node:11, dx:-47, dy:-19}, tower_e:{edge:[7,11]},
 };
 function areaIdAt(pcx, pcy){
+  if(pcx>45300 && pcy>=2050) return 11;
+  if(pcx>-2660 && pcx<-1650 && pcy>800 && pcy<1600) return 10;
   if(pcx>3260 && pcx<12400 && pcy<1450) return 9;
   if(pcy>3000) return 8;
   if(pcy>=2050) return pcx>=23800? 6: 5;
@@ -904,6 +961,7 @@ const PICKUPS = [
   {id:'hpup2', x:29900, y:2858, taken:false, kind:'maxhp'},   // sunken hold, deep end
   {id:'hp6', x:44830, y:2338, taken:false},                   // far shore (Area 7 below; moved west out of the shaft pillar in v0.17.1)
   {id:'hp7', x:9000, y:658, taken:false},                     // Area 9 back street
+  {id:'hp8', x:50000, y:2338, taken:false},                   // Area 11 exit hall
 ];
 
 /* ---------------- Physics constants ---------------- */
@@ -935,8 +993,8 @@ function createState(){
     explored:{}, gatesSeen:{}, pickups: PICKUPS.map(p=>({...p})),
     stations:{}, cleared8:false, stationSeen:false, atStation:null,
     saveFlashT:0, clearShown:false, noiseEvents:[], trackerCalls:0,
-    second:{ area:9, wait:0, x:0, y:0, vx:0, vy:0, hp:3, state:'idle', mode:'walk', lad:null, dir:1, invulnT:0, animT:0, onGround:false, down:false },
-    cleared9:false, justCleared9:false, justSecondJoined:false, justSecondDown:false, justSecondWait:false,
+    second:{ area:0, wait:0, x:0, y:0, vx:0, vy:0, hp:3, state:'idle', mode:'walk', lad:null, dir:1, invulnT:0, animT:0, onGround:false, down:false },
+    secondWaits:{}, cleared9:false, cleared10:false, cleared11:false, justClearedArea:0, justSecondJoined:false, justSecondDown:false, justSecondWait:false,
   };
 }
 function serialize(s){
@@ -948,7 +1006,8 @@ function serialize(s){
     spawn: s.spawn||null,
     explored:s.explored, gatesSeen:s.gatesSeen, stations:s.stations, cleared8:s.cleared8, stationSeen:s.stationSeen,
     pickupsTaken: s.pickups.filter(p=>p.taken).map(p=>p.id),
-    cleared9: !!s.cleared9, secondWait: s.second? s.second.wait: 0 };
+    cleared9: !!s.cleared9, cleared10: !!s.cleared10, cleared11: !!s.cleared11,
+    secondWaits: Object.assign({}, s.secondWaits||{}, (s.second && s.second.area)? {[s.second.area]: s.second.wait}: {}) };
 }
 function applySave(s, d){
   if(!d) return s;
@@ -959,7 +1018,8 @@ function applySave(s, d){
   applyCracks(d.cracksBroken); applyCars(d.carsDestroyed);
   s.explored = d.explored||{}; s.gatesSeen = d.gatesSeen||{};
   s.stations = d.stations||{}; s.cleared8 = !!d.cleared8; s.stationSeen = !!d.stationSeen;
-  s.cleared9 = !!d.cleared9; if(s.second) s.second.wait = Math.min(3, d.secondWait||0);
+  s.cleared9 = !!d.cleared9; s.cleared10 = !!d.cleared10; s.cleared11 = !!d.cleared11;
+  s.secondWaits = d.secondWaits || (d.secondWait!==undefined? {9: Math.min(3, d.secondWait||0)}: {});
   (d.deadSnipers||[]).forEach(id=>{ const e=s.enemies.find(e=>e.id===id); if(e) e.alive=false; });
   (d.pickupsTaken||[]).forEach(id=>{ const p=s.pickups.find(p=>p.id===id); if(p) p.taken=true; });
   return s;
@@ -1546,8 +1606,8 @@ function respawn(s){
   }
   s.bullets.length=0;
   // escort: SECOND falls back to his last wait point, wounds healed
-  if(s.second && s.second.area===9 && !s.cleared9 && s.second.state!=='idle'){
-    const w=ESCORT[9].waits[s.second.wait];
+  if(s.second && s.second.area && !s['cleared'+s.second.area] && s.second.state!=='idle' && s.second.state!=='done'){
+    const w=ESCORT[s.second.area].waits[s.second.wait];
     s.second.x=w.x; s.second.y=w.floorY-56; s.second.vx=0; s.second.vy=0;
     s.second.hp=3; s.second.down=false; s.second.state='wait'; s.second.mode='walk';
   }
@@ -1587,7 +1647,7 @@ function stepEnemies(s, dt){
         e.decT=0.25;
       }
       const ai=e.ai, scT=s.second;
-      const escortT = !!(scT && scT.area===9 && !scT.down && (scT.state==='run'||scT.state==='wait'));
+      const escortT = !!(scT && scT.area && !scT.down && (scT.state==='run'||scT.state==='wait'));
       const tx = escortT? scT.x+13 : pcx, ty = escortT? scT.y+28 : pcy;
       const dxT=tx-ecx, speed=82*ai.diffCoef;
       let want=0;
@@ -1620,7 +1680,7 @@ function stepEnemies(s, dt){
       // SECOND is crouched behind cover and only spotted up close)
       let tcx=pcx, tcy=pcy;
       const scA=s.second;
-      if(scA && scA.area===9 && !scA.down && scA.state!=='idle' && scA.state!=='done'){
+      if(scA && scA.area && !scA.down && scA.state!=='idle' && scA.state!=='done'){
         const sx=scA.x+13, sy=scA.y+28, dS=Math.abs(sx-ecx), dP=Math.abs(pcx-ecx);
         const rangeS = scA.state==='wait'? 260: 500;
         if(dS<rangeS && Math.abs(sy-ecy)<130 && dS<dP && !losBlocked(ecx,ecy,sx,sy,true)){ tcx=sx; tcy=sy; }
@@ -1742,7 +1802,7 @@ function stepEnemies(s, dt){
     const hitWall = ALL_SOLIDS.some(r=> b.x>r.x&&b.x<r.x+r.w&&b.y>r.y&&b.y<r.y+r.h);
     const pr=playerRect(s.player);
     const hitP = !s.player.dead && b.x>pr.x&&b.x<pr.x+pr.w&&b.y>pr.y&&b.y<pr.y+pr.h;
-    const scB=s.second, sr=(scB && scB.area===9 && !scB.down && scB.state!=='idle')? secondRect(scB): null;
+    const scB=s.second, sr=(scB && scB.area && !scB.down && scB.state!=='idle' && scB.state!=='done')? secondRect(scB): null;
     const hitS = !!sr && b.x>sr.x&&b.x<sr.x+sr.w&&b.y>sr.y&&b.y<sr.y+sr.h;
     if(b.rocket && (hitWall || hitP || hitS || b.t<=0)){
       s.booms.push({x:b.x, y:b.y, t:0.35});
@@ -1981,7 +2041,7 @@ function loadArt(key, src){
   rec.img.onerror=()=>{ rec.ok=false; };
   // Version-stamp every asset URL: a fresh index.html must never pair with a
   // cached asset from a previous release (different aspect = squashed sprite).
-  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=490';
+  rec.img.src=src+(src.includes('?') ? '&' : '?')+'v=491';
   IMG[key]=rec;
 }
 loadArt('bg','assets/bg.jpg');
@@ -2362,7 +2422,7 @@ function drawContactShadow(cx, gy, w, alpha){
 }
 function drawSecond(s){
   const sc=s.second;
-  if(!sc || sc.area!==9 || sc.state==='idle' || s.cleared9) return;
+  if(!sc || !sc.area || sc.state==='idle' || s['cleared'+sc.area]) return;
   const cx=sc.x+13, feet=sc.y+56;
   const gy=shadowGroundY(sc.x, sc.x+26, feet);
   if(gy!==null && gy!==undefined) drawContactShadow(cx, gy, 36, 0.40);
@@ -2521,7 +2581,7 @@ function drawWorld(s, dt){
       ctx.restore();
     } else if(pcy>1150){
       // lower bands: war zone west, desert east of x=11900, the bridge far east
-      drawSpan(IMG[(camX+VW/2>=30000)? 'bridge-bg' : (camX+VW/2>=11900)? 'desert-bg' : 'warzone-bg'], 0.3, 0, VW);
+      drawSpan(IMG[(camX+VW/2<-1650 && pcy<1600)? 'subway' : (camX+VW/2>=30000)? 'bridge-bg' : (camX+VW/2>=11900)? 'desert-bg' : 'warzone-bg'], 0.3, 0, VW);
       ctx.save(); ctx.scale(SCALE,SCALE);
       ctx.fillStyle='rgba(24,14,4,0.30)'; ctx.fillRect(0,0,VW,VH);
       ctx.restore();
@@ -2710,6 +2770,8 @@ function drawWorld(s, dt){
   ctx.beginPath(); ctx.moveTo(-2300,196); ctx.lineTo(-2300,158); ctx.stroke(); // antenna mast
   ctx.fillStyle='#ff5560'; ctx.beginPath(); ctx.arc(-2300,154,3,0,7); ctx.fill();
   ctx.fillStyle='#a9e8cf'; ctx.font='bold 13px sans-serif'; ctx.fillText('📡 傍受小屋', -2436, LISTENING_POST.y+24);
+  ctx.fillText('📡 通信施設', -2560, 1420);
+  ctx.fillStyle='#e8d9a9'; ctx.fillText('🏛 欧州中央銀行・地上出口', 45600, 2300);
   // wall-kick item (gear cave), mirroring the dash item's presentation
   if(!s.wallkick){
     const bobW=Math.sin(s.t*3+1)*4;
@@ -3202,9 +3264,9 @@ function syncHud(){
   $('btn-dash').style.display = S.dash? 'block':'none';
   // area label + squall caption (updated only on change)
   const pcxH=S.player.x+P_W/2, pcyH=S.player.y+28;
-  const areaKey = (pcxH>3260 && pcxH<12400 && pcyH<1450)? 'a9' : pcyH>3000? 'a8' : pcyH>=2050? (pcxH>=23800?'a6':'a5') : pcyH>=1150? (pcxH>=30000?'a7': pcxH<11900?'a3':'a4') : (pcxH<-80?'a2':'a1');
+  const areaKey = (pcxH>45300 && pcyH>=2050)? 'a11' : (pcxH>-2660 && pcxH<-1650 && pcyH>800 && pcyH<1600)? 'a10' : (pcxH>3260 && pcxH<12400 && pcyH<1450)? 'a9' : pcyH>3000? 'a8' : pcyH>=2050? (pcxH>=23800?'a6':'a5') : pcyH>=1150? (pcxH>=30000?'a7': pcxH<11900?'a3':'a4') : (pcxH<-80?'a2':'a1');
   if(areaKey!==lastArea){ lastArea=areaKey;
-    $('area-name').textContent = {a1:'AREA 1 — 都会・夜', a2:'AREA 2 — ジャングル', a3:'AREA 3 — 紛争地帯', a4:'AREA 4 — 砂漠', a5:'AREA 5 — 中東の街並み', a6:'AREA 6 — コンテナ港', a7:'AREA 7 — 橋の上', a8:'AREA 8 — 駅・地下通路', a9:'AREA 9 — 中央銀行・裏通り'}[areaKey];
+    $('area-name').textContent = {a1:'AREA 1 — 都会・夜', a2:'AREA 2 — ジャングル', a3:'AREA 3 — 紛争地帯', a4:'AREA 4 — 砂漠', a5:'AREA 5 — 中東の街並み', a6:'AREA 6 — コンテナ港', a7:'AREA 7 — 橋の上', a8:'AREA 8 — 駅・地下通路', a9:'AREA 9 — 中央銀行・裏通り', a10:'AREA 10 — ジャングル通信施設', a11:'AREA 11 — 欧州中央銀行・地上出口'}[areaKey];
   }
   const wtxt = weaponChipText(S.breach);
   if(wtxt!==lastWeapon){ lastWeapon=wtxt; const wc=$('weapon-chip'); wc.textContent=wtxt; wc.classList.toggle('ready', S.breach); }
@@ -3392,7 +3454,7 @@ function sfxApplyGate(){ if(SFX.out) SFX.out.gain.value = bgmOn? 0.8: 0; }
 // Event sounds are derived by diffing the state around stepWorld, so
 // the pure logic (and its tests) stays untouched.
 let sfxStepAcc=60, sfxSwimAcc=0.3;
-function sfxClearedMask(s){ let m=0; if(s.cleared) m|=1; for(let i=2;i<=7;i++) if(s['cleared'+i]) m|=(1<<i); if(s.cleared8) m|=256; if(s.cleared9) m|=512; return m; }
+function sfxClearedMask(s){ let m=0; if(s.cleared) m|=1; for(let i=2;i<=7;i++) if(s['cleared'+i]) m|=(1<<i); if(s.cleared8) m|=256; if(s.cleared9) m|=512; if(s.cleared10) m|=1024; if(s.cleared11) m|=2048; return m; }
 function sfxSnap(s){
   const p=s.player;
   let warnN=0; for(const e of s.enemies) if(e.warnT>0.02) warnN++;
@@ -3706,7 +3768,7 @@ function frame(now){
     if(S.justRespawned){ S.justRespawned=false; sfx('ui_next'); toast('セーフハウスから再開', 1800); }
     if(S.justSecondJoined){ S.justSecondJoined=false; toast('🤝 SECOND と合流 — 敵を片付け、ヒビ壁を開けると彼が進む', 3200); }
     if(S.justSecondDown){ S.justSecondDown=false; toast('⚠ SECOND が倒れた — セーフハウスからやり直し', 2600); }
-    if(S.justCleared9){ S.justCleared9=false; storageSave(S); toast('🏦 AREA 9 CLEAR — SECOND、裏通りを抜けた', 3400); }
+    if(S.justClearedArea){ const ca=S.justClearedArea; S.justClearedArea=0; storageSave(S); toast(({9:'🏦 AREA 9 CLEAR — SECOND、裏通りを抜けた', 10:'📡 AREA 10 CLEAR — SECOND、通信施設を抜けた', 11:'🏛 AREA 11 CLEAR — SECOND、地上出口を抜けた'})[ca] || 'AREA CLEAR', 3400); }
     if(S.justCleared){
       S.justCleared=false; storageSave(S);
       clearOpen=true; syncPad();
@@ -4736,7 +4798,9 @@ function runTests(){
     ok('T109i a downed SECOND restarts the escort at his last wait point',
       s.justSecondDown===true && s.second.hp===3 && !s.second.down && s.second.wait===1 && s.player.hp===s.player.maxHp);
     const d=serialize(s); const s2=createState(); applySave(s2, d);
-    ok('T109j save round-trips his wait point and cleared9', s2.second.wait===1 && s2.cleared9===false);
+    ok('T109j save round-trips his wait point and cleared9', s2.secondWaits[9]===1 && s2.cleared9===false);
+    s2.player.x=3400; s2.player.y=954; stepWorld(s2, baseInp(), DT);
+    ok('T109k a loaded save re-joins SECOND at his saved wait point', s2.second.area===9 && s2.second.wait===1 && s2.second.x>=ESCORT[9].waits[1].x);
   }
   // T110: tracker AI — cartridge audit + behaviour
   {
@@ -4778,7 +4842,7 @@ function runTests(){
     // behaviour: a tracker posted on the back street reads the waiting SECOND
     const s2=createState(); const q=s2.player;
     q.x=6000; q.y=644; q.maxHp=99; q.hp=99;
-    s2.second.state='wait'; s2.second.wait=2; s2.second.x=9900; s2.second.y=644;
+    s2.second.area=9; s2.second.state='wait'; s2.second.wait=2; s2.second.x=9900; s2.second.y=644;
     const t2={id:'tT2', type:'tracker', x:8300, minX:7000, maxX:11000, floorY:700, hp:2, alive:true, dir:-1, aimT:0, fireT:0, warnT:0, walkT:0, moving:true, dead:false, deathT:0, deathPattern:null};
     s2.enemies.push(t2);
     let maxBullets=0, primSeen='';
@@ -4787,15 +4851,50 @@ function runTests(){
       isFinite(t2.x) && Math.abs(t2.x-9900)<=1150 && (Math.abs(t2.x-8300)>150 || maxBullets>0) && TRACKER_PRIMS.includes(primSeen),
       'x='+Math.round(t2.x)+' prim='+primSeen+' bullets='+maxBullets);
   }
+  // T111: Area 10 — order gate, join, advance, damage, save
+  {
+    const s=createState();
+    s.player.x=-1800; s.player.y=1444;
+    stepWorld(s, baseInp(), DT);
+    ok('T111a SECOND stays away from Area 10 before Area 9 is cleared', s.second.state==='idle');
+    s.cleared9=true;
+    stepWorld(s, baseInp(), DT);
+    ok('T111b he joins in the facility once the arc reaches Area 10', s.second.area===10 && s.second.state==='wait' && s.second.x===ESCORT[10].waits[0].x);
+    ok('T111c the mid-room guard blocks his first advance', secondCanAdvance(s)===false);
+    for(const id of ['a25','t1']){ const e=s.enemies.find(e=>e.id===id); e.alive=false; }
+    ok('T111d a clear mid room lets him advance', secondCanAdvance(s)===true);
+    for(let i=0;i<60*8 && s.second.wait<1;i++) stepWorld(s, baseInp(), DT);
+    ok('T111e he walks west to the mid room on his own', s.second.wait===1 && s.second.state==='wait');
+    damageSecond(s, 0);
+    ok('T111f he can be wounded in Area 10 too', s.second.hp===2);
+    const d=serialize(s);
+    ok('T111g save carries his Area 10 wait point', d.secondWaits[10]===1 && d.cleared10===false);
+  }
+  // T112: Area 11 — order gate, join, the vehicle gate
+  {
+    const s=createState();
+    s.player.x=45600; s.player.y=2324;
+    stepWorld(s, baseInp(), DT);
+    ok('T112a SECOND stays away from Area 11 before Area 10 is cleared', s.second.state==='idle');
+    s.cleared9=true; s.cleared10=true;
+    stepWorld(s, baseInp(), DT);
+    ok('T112b he joins on the forecourt once the arc reaches Area 11', s.second.area===11 && s.second.x===ESCORT[11].waits[0].x);
+    s.second.wait=2; s.second.state='wait'; s.second.x=ESCORT[11].waits[2].x; s.second.y=ESCORT[11].waits[2].floorY-56;
+    ok('T112c the vehicle gate blocks his last advance', secondCanAdvance(s)===false);
+    breakCrack('ecb_gate');
+    ok('T112d with the gate open, the launcher still blocks him', secondCanAdvance(s)===false);
+    s.enemies.find(e=>e.id==='L7').alive=false;
+    ok('T112e gate open + launcher down lets him advance', secondCanAdvance(s)===true);
+  }
   // T108: map diagram data (v0.19.0)
   {
     const ids=MAP_NODES.map(n=>n.id).sort((a,b)=>a-b).join(',');
-    ok('T108a map nodes are areas 1..9', ids==='1,2,3,4,5,6,7,8,9', ids);
+    ok('T108a map nodes are areas 1..11', ids==='1,2,3,4,5,6,7,8,9,10,11', ids);
     const valid=new Set(MAP_NODES.map(n=>n.id));
     ok('T108b edges reference valid areas', MAP_EDGES.every(e=>valid.has(e[0])&&valid.has(e[1])));
     ok('T108c gate positions cover every gate', GATES.every(g=>!!MAP_GATE_POS[g.id]));
     ok('T108d shafts and stations are 7 each', MAP_SHAFTS.length===7 && MAP_STATIONS.length===7);
-    ok('T108e areaIdAt spot checks', areaIdAt(133,616)===1 && areaIdAt(-1500,600)===2 && areaIdAt(6000,1750)===3 && areaIdAt(15000,1750)===4 && areaIdAt(8000,2400)===5 && areaIdAt(26000,2400)===6 && areaIdAt(38000,1450)===7 && areaIdAt(44000,3300)===8 && areaIdAt(7000,672)===9 && areaIdAt(4000,982)===9);
+    ok('T108e areaIdAt spot checks', areaIdAt(133,616)===1 && areaIdAt(-1500,600)===2 && areaIdAt(6000,1750)===3 && areaIdAt(15000,1750)===4 && areaIdAt(8000,2400)===5 && areaIdAt(26000,2400)===6 && areaIdAt(38000,1450)===7 && areaIdAt(44000,3300)===8 && areaIdAt(7000,672)===9 && areaIdAt(4000,982)===9 && areaIdAt(-2100,1400)===10 && areaIdAt(48000,2320)===11);
   }
   }
   // T80: swimming into the sunken hold reaches the max-HP cache
